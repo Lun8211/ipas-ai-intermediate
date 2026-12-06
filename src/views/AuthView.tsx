@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  applyActionCode,
+  confirmPasswordReset,
   createUserWithEmailAndPassword,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -53,9 +55,42 @@ function mapFirebaseAuthError(err: unknown): string {
       return '尚未在 Firebase Console 啟用「電子郵件/密碼」登入方式，請聯絡系統管理員。';
     case 'auth/network-request-failed':
       return '網路連線異常，請檢查網路狀態後再試。';
+    case 'auth/expired-action-code':
+      return '此驗證連結已過期，請點擊「重新寄送 Gmail 驗證信」取得最新連結。';
+    case 'auth/invalid-action-code':
+      return '此驗證碼無效或已使用過。若您已完成驗證，請直接點「重新檢查」；否則請重新寄送驗證信。';
     default:
       return (err as Error)?.message || '驗證過程發生錯誤，請稍後再試。';
   }
+}
+
+function extractOobCode(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return '';
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const code = new URL(trimmed).searchParams.get('oobCode')?.trim();
+      if (code) return code;
+    } catch {
+      // Fall through to regex extraction
+    }
+  }
+
+  const match = trimmed.match(/[?&]oobCode=([^&#\s]+)/i);
+  if (match?.[1]) {
+    try {
+      return decodeURIComponent(match[1]).trim();
+    } catch {
+      return match[1].trim();
+    }
+  }
+
+  if (trimmed.includes('://') || /oobCode=/i.test(trimmed)) {
+    return '';
+  }
+
+  return trimmed;
 }
 
 export function AuthView({
@@ -73,10 +108,37 @@ export function AuthView({
   const [displayName, setDisplayName] = useState('');
   const [applicationNote, setApplicationNote] = useState('');
   const [showPwd, setShowPwd] = useState(false);
+  const [manualVerifyInput, setManualVerifyInput] = useState('');
+  const [manualResetLink, setManualResetLink] = useState('');
+  const [manualResetPwd, setManualResetPwd] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('mode');
+    const oobCode = params.get('oobCode')?.trim();
+    if (mode === 'verifyEmail' && oobCode) {
+      window.history.replaceState({}, '', window.location.pathname);
+      setBusy(true);
+      applyActionCode(auth, oobCode)
+        .then(async () => {
+          setInfoMsg('✅ 信箱驗證已完成！請登入或點擊「重新檢查」進入系統。');
+          if (auth.currentUser) {
+            await onRefreshGate();
+          }
+        })
+        .catch((err) => {
+          setErrorMsg(mapFirebaseAuthError(err));
+        })
+        .finally(() => {
+          setBusy(false);
+        });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,6 +260,58 @@ export function AuthView({
     }
   };
 
+  const handleManualApplyVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setInfoMsg('');
+    const code = extractOobCode(manualVerifyInput);
+    if (!code) {
+      setErrorMsg('找不到有效的驗證碼（網址中的 oobCode= 為空或格式不完整），請確認從最新 Gmail 驗證信長按複製完整連結，或先按下方「重新寄送 Gmail 驗證信」。');
+      return;
+    }
+    setBusy(true);
+    try {
+      await applyActionCode(auth, code);
+      setManualVerifyInput('');
+      setInfoMsg('✅ 信箱驗證已完成！正在為您開通管理員權限...');
+      const statusMsg = await onRefreshGate();
+      if (statusMsg) {
+        setInfoMsg(statusMsg);
+      }
+    } catch (err) {
+      setErrorMsg(mapFirebaseAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleManualConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setInfoMsg('');
+    const code = extractOobCode(manualResetLink);
+    if (!code) {
+      setErrorMsg('找不到有效的重設碼（網址中的 oobCode= 為空或格式不完整），請確認貼上信中的完整連結。');
+      return;
+    }
+    if (manualResetPwd.length < 6) {
+      setErrorMsg('新密碼長度至少須為 6 個字元。');
+      return;
+    }
+    setBusy(true);
+    try {
+      await confirmPasswordReset(auth, code, manualResetPwd);
+      setManualResetLink('');
+      setManualResetPwd('');
+      setTab('login');
+      setInfoMsg('✅ 密碼已重設成功！請使用新密碼登入。');
+    } catch (err) {
+      setErrorMsg(mapFirebaseAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="auth-shell">
       <div className="auth-banner">
@@ -232,7 +346,7 @@ export function AuthView({
             {errorMsg ? <div className="feedback-box feedback-box--wrong" style={{ marginBottom: '12px' }}>{errorMsg}</div> : null}
             {infoMsg ? <div className="feedback-box feedback-box--info" style={{ marginBottom: '12px' }}>{infoMsg}</div> : null}
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px' }}>
               <button type="button" className="btn btn--primary" disabled={busy} onClick={handleCheckAgain}>
                 <CheckCircle2 size={16} aria-hidden="true" />
                 我已點擊信中連結，重新檢查並進入管理員帳號
@@ -245,6 +359,29 @@ export function AuthView({
                 <LogOut size={15} aria-hidden="true" />
                 登出切換帳號
               </button>
+            </div>
+
+            <div className="card card--subtle" style={{ padding: '14px' }}>
+              <h3 style={{ margin: '0 0 6px', fontSize: '0.94rem' }}>
+                點開信中連結顯示錯誤？貼上驗證網址直接完成驗證
+              </h3>
+              <p style={{ margin: '0 0 10px', fontSize: '0.83rem', color: 'var(--text-muted)' }}>
+                若 Firebase 驗證信中 apiKey 空白或受網域限制導致出現 The selected page mode is invalid，直接把 Gmail 驗證信裡的完整網址貼在下方即可完成安全驗證：
+              </p>
+              <form onSubmit={handleManualApplyVerify} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <input
+                  type="text"
+                  required
+                  placeholder="貼上 Gmail 信中的 https://...verifyEmail&oobCode=... 完整網址"
+                  value={manualVerifyInput}
+                  onChange={(e) => setManualVerifyInput(e.target.value)}
+                  className="text-input"
+                />
+                <button type="submit" className="btn btn--primary btn--sm" disabled={busy}>
+                  <CheckCircle2 size={15} aria-hidden="true" />
+                  套用驗證連結並立即開通管理員
+                </button>
+              </form>
             </div>
           </div>
         ) : gateMode === 'pending' ? (
@@ -496,25 +633,58 @@ export function AuthView({
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleResetPassword} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)' }}>
-                  請輸入您的註冊 Email，系統將透過 Firebase 安全寄送密碼重設連結至您的信箱。
-                </p>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.9rem' }}>
-                  <span style={{ fontWeight: 700 }}>註冊 Email</span>
-                  <input
-                    type="email"
-                    required
-                    placeholder="name@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="text-input"
-                  />
-                </label>
-                <button type="submit" className="btn btn--primary" disabled={busy}>
-                  <KeyRound size={16} aria-hidden="true" />
-                  {busy ? '寄送中...' : '寄送重設密碼信'}
-                </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <form onSubmit={handleResetPassword} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+                    請輸入您的註冊 Email，系統將透過 Firebase 安全寄送密碼重設連結至您的信箱。
+                  </p>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.9rem' }}>
+                    <span style={{ fontWeight: 700 }}>註冊 Email</span>
+                    <input
+                      type="email"
+                      required
+                      placeholder="name@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="text-input"
+                    />
+                  </label>
+                  <button type="submit" className="btn btn--primary" disabled={busy}>
+                    <KeyRound size={16} aria-hidden="true" />
+                    {busy ? '寄送中...' : '寄送重設密碼信'}
+                  </button>
+                </form>
+
+                <details className="card card--subtle" style={{ padding: '12px 14px' }}>
+                  <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.86rem' }}>
+                    已收到重設密碼信但點開顯示錯誤？點此貼上連結直接重設
+                  </summary>
+                  <form onSubmit={handleManualConfirmReset} style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px' }}>
+                    <input
+                      type="text"
+                      required
+                      placeholder="貼上重設信中的 https://...resetPassword&oobCode=... 完整網址"
+                      value={manualResetLink}
+                      onChange={(e) => setManualResetLink(e.target.value)}
+                      className="text-input"
+                    />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      placeholder="輸入新密碼（至少 6 碼）"
+                      value={manualResetPwd}
+                      onChange={(e) => setManualResetPwd(e.target.value)}
+                      className="text-input"
+                    />
+                    <button type="submit" className="btn btn--primary btn--sm" disabled={busy}>
+                      <KeyRound size={14} aria-hidden="true" />
+                      確認重設密碼
+                    </button>
+                  </form>
+                </details>
+
                 <button
                   type="button"
                   className="btn btn--ghost btn--sm"
@@ -526,7 +696,7 @@ export function AuthView({
                 >
                   ← 返回登入
                 </button>
-              </form>
+              </div>
             )}
           </div>
         )}
