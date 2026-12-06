@@ -19,7 +19,6 @@ import {
   LogOut,
   MailCheck,
   RefreshCw,
-  ShieldCheck,
   UserPlus,
   XCircle
 } from 'lucide-react';
@@ -556,11 +555,6 @@ export function AuthView({
               </form>
             ) : tab === 'apply' ? (
               <form onSubmit={handleApply} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div className="feedback-box feedback-box--info" style={{ marginTop: 0, fontSize: '0.84rem' }}>
-                  <ShieldCheck size={14} aria-hidden="true" style={{ marginRight: 5, verticalAlign: '-2px' }} />
-                  一般學員送出申請後需經管理員審核開通；若您是管理員 <strong>{SUPER_ADMIN_EMAIL}</strong>，申請後只需驗證 Gmail 即可自動取得管理權限。
-                </div>
-
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.9rem' }}>
                   <span style={{ fontWeight: 700 }}>姓名 / 顯示名稱 *</span>
                   <input
