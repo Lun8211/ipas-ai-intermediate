@@ -11,7 +11,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { ModalDialog } from '../components/ModalDialog';
-import { SUPER_ADMIN_EMAIL } from '../lib/firebase';
+import { isAppCheckConfigured, SUPER_ADMIN_EMAIL } from '../lib/firebase';
 import type { AccountRole, AccountStatus, UserAccountDoc } from '../types/ipas';
 import { deleteUserAccountAndProgress, reviewUserAccount } from '../utils/cloudSync';
 
@@ -108,9 +108,15 @@ export function AdminView({ currentAdmin, accounts }: AdminViewProps) {
               所有新申請帳號皆須在此核准後才能進入刷題系統；學員的每次刷題與模擬考成績皆會即時雲端同步於此。
             </p>
           </div>
-          <span className="badge badge--success">
-            <Crown size={13} aria-hidden="true" /> 目前登入管理員：{currentAdmin.email}
-          </span>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <span className="badge badge--success">
+              <Crown size={13} aria-hidden="true" /> 目前登入管理員：{currentAdmin.email}
+            </span>
+            <span className={`badge ${isAppCheckConfigured ? 'badge--success' : 'badge--warning'}`}>
+              <ShieldCheck size={13} aria-hidden="true" />
+              {isAppCheckConfigured ? 'App Check 已啟用' : 'App Check 待設定 Site Key'}
+            </span>
+          </div>
         </div>
 
         <div className="kpi-grid-4">

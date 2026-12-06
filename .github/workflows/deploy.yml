@@ -37,6 +37,8 @@ jobs:
         run: npm run validate
 
       - name: Build
+        env:
+          VITE_RECAPTCHA_SITE_KEY: ${{ vars.VITE_RECAPTCHA_SITE_KEY }}
         run: npm run build
 
       - name: Setup Pages

@@ -1,0 +1,550 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { signOut, type User } from 'firebase/auth';
+import { Header } from './components/Header';
+import { getUnitMeta } from './data/curriculum';
+import { getQuestionsByUnit, QUESTION_BY_ID, shuffleItems } from './data/questions';
+import { auth } from './lib/firebase';
+import type {
+  ActivePracticeSession,
+  AppView,
+  ColorSchemePreference,
+  ExamAttempt,
+  RealExamLog,
+  SubjectCode,
+  TrackId,
+  UnitCode,
+  UserAccountDoc,
+  UserProgress
+} from './types/ipas';
+import { loadCloudProgress, saveCloudProgress, subscribeAllUsers } from './utils/cloudSync';
+import { computeOverallReadiness } from './utils/scoring';
+import {
+  addRealExamLog,
+  deleteRealExamLog,
+  getDefaultProgress,
+  recordQuestionAnswer,
+  saveExamAttempt,
+  saveQuestResult,
+  saveUserCachedProgress,
+  toggleBookmark,
+  updateActivePracticeSession
+} from './utils/storage';
+import { DashboardView } from './views/DashboardView';
+
+const PracticeView = lazy(() =>
+  import('./views/PracticeView').then((m) => ({ default: m.PracticeView }))
+);
+const ExamHubView = lazy(() =>
+  import('./views/ExamHubView').then((m) => ({ default: m.ExamHubView }))
+);
+const ExamRunnerView = lazy(() =>
+  import('./views/ExamRunnerView').then((m) => ({ default: m.ExamRunnerView }))
+);
+const ExamReviewView = lazy(() =>
+  import('./views/ExamReviewView').then((m) => ({ default: m.ExamReviewView }))
+);
+const StudyGuideView = lazy(() =>
+  import('./views/StudyGuideView').then((m) => ({ default: m.StudyGuideView }))
+);
+const FlashcardView = lazy(() =>
+  import('./views/FlashcardView').then((m) => ({ default: m.FlashcardView }))
+);
+const QuestView = lazy(() =>
+  import('./views/QuestView').then((m) => ({ default: m.QuestView }))
+);
+const LabsView = lazy(() =>
+  import('./views/LabsView').then((m) => ({ default: m.LabsView }))
+);
+const QuestionBankView = lazy(() =>
+  import('./views/QuestionBankView').then((m) => ({ default: m.QuestionBankView }))
+);
+const AnalyticsView = lazy(() =>
+  import('./views/AnalyticsView').then((m) => ({ default: m.AnalyticsView }))
+);
+const AdminView = lazy(() =>
+  import('./views/AdminView').then((m) => ({ default: m.AdminView }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+
+interface AuthenticatedAppProps {
+  firebaseUser: User;
+  account: UserAccountDoc;
+  colorScheme: ColorSchemePreference;
+  onChangeColorScheme: (pref: ColorSchemePreference) => void;
+}
+
+export function AuthenticatedApp({
+  firebaseUser,
+  account,
+  colorScheme,
+  onChangeColorScheme
+}: AuthenticatedAppProps) {
+  const [progress, setProgress] = useState<UserProgress>(() =>
+    getDefaultProgress(account.displayName)
+  );
+  const [progressLoading, setProgressLoading] = useState<boolean>(true);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [allUsers, setAllUsers] = useState<UserAccountDoc[]>([]);
+
+  const loadedUidRef = useRef<string | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const latestProgressRef = useRef<UserProgress>(progress);
+  latestProgressRef.current = progress;
+
+  const [view, setView] = useState<AppView>('dashboard');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [guideInitialUnit, setGuideInitialUnit] = useState<UnitCode | 'overview'>('overview');
+  const [labInitialTab, setLabInitialTab] = useState<number>(0);
+
+  const [activePractice, setActivePractice] = useState<ActivePracticeSession | null>(null);
+  const [activeExamConfig, setActiveExamConfig] = useState<{
+    mode: 'formal' | 'mock';
+    packId?: string;
+    title: string;
+    subject: SubjectCode;
+    questionIds: string[];
+    durationMinutes: number;
+    enforceFullscreen: boolean;
+  } | null>(null);
+  const [reviewAttempt, setReviewAttempt] = useState<ExamAttempt | null>(null);
+
+  const flushCloudSave = useCallback(async (uid: string, data: UserProgress) => {
+    if (loadedUidRef.current !== uid) return;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    setSyncStatus('saving');
+    try {
+      const readiness = computeOverallReadiness(data);
+      await saveCloudProgress(uid, data, {
+        totalAnswered: Object.keys(data.answeredStats).length,
+        overallReadiness: readiness.overallScore,
+        examCount: data.examAttempts.length
+      });
+      setSyncStatus('saved');
+    } catch {
+      setSyncStatus('error');
+    }
+  }, []);
+
+  // Load user's cloud progress on login/user change before enabling auto-save
+  useEffect(() => {
+    let cancelled = false;
+    loadedUidRef.current = null;
+    setProgressLoading(true);
+    setActivePractice(null);
+    setActiveExamConfig(null);
+    setReviewAttempt(null);
+    setView('dashboard');
+
+    void loadCloudProgress(firebaseUser.uid, account.displayName)
+      .then((cloudProg) => {
+        if (cancelled) return;
+        loadedUidRef.current = firebaseUser.uid;
+        setProgress(cloudProg);
+        setSyncStatus('saved');
+      })
+      .catch(() => {
+        if (cancelled) return;
+        loadedUidRef.current = firebaseUser.uid;
+        setSyncStatus('error');
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setProgressLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser.uid, account.displayName]);
+
+  // Admin-only live subscription on all user accounts
+  useEffect(() => {
+    if (account.role !== 'admin' || account.status !== 'approved') {
+      setAllUsers([]);
+      return;
+    }
+    const unsub = subscribeAllUsers((list) => setAllUsers(list));
+    return () => unsub();
+  }, [account.role, account.status]);
+
+  // Debounced auto-save to Firestore whenever progress updates
+  useEffect(() => {
+    if (progressLoading || account.status !== 'approved') return;
+    if (loadedUidRef.current !== firebaseUser.uid) return;
+
+    saveUserCachedProgress(firebaseUser.uid, progress);
+    setSyncStatus('saving');
+
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    const uid = firebaseUser.uid;
+    saveTimerRef.current = window.setTimeout(() => {
+      void flushCloudSave(uid, latestProgressRef.current);
+    }, 700);
+
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, [progress, progressLoading, firebaseUser.uid, account.status, flushCloudSave]);
+
+  // Flush cloud save when hiding tab or closing page
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (
+        document.hidden &&
+        !progressLoading &&
+        account.status === 'approved' &&
+        loadedUidRef.current === firebaseUser.uid
+      ) {
+        void flushCloudSave(firebaseUser.uid, latestProgressRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [progressLoading, firebaseUser.uid, account.status, flushCloudSave]);
+
+  const handleLogout = async () => {
+    if (!progressLoading && account.status === 'approved') {
+      await flushCloudSave(firebaseUser.uid, latestProgressRef.current);
+    }
+    await signOut(auth);
+  };
+
+  const isAdmin = account.role === 'admin';
+  const pendingCount = allUsers.filter((u) => u.status === 'pending').length;
+
+  const handleStartPractice = (config: { title: string; filterLabel: string; questionIds: string[] }) => {
+    const randomizedIds = shuffleItems(config.questionIds);
+    const session: ActivePracticeSession = {
+      title: config.title,
+      filterLabel: config.filterLabel,
+      questionIds: randomizedIds,
+      currentIndex: 0,
+      answers: {},
+      updatedAt: new Date().toISOString()
+    };
+    setActivePractice(session);
+    setProgress((p) => updateActivePracticeSession(p, session));
+    setView('practice');
+  };
+
+  const handleResumePractice = () => {
+    if (!progress.activePracticeSession) return;
+    setActivePractice(progress.activePracticeSession);
+    setView('practice');
+  };
+
+  const handlePracticeUnit = (unit: UnitCode) => {
+    const meta = getUnitMeta(unit);
+    const qs = getQuestionsByUnit(unit);
+    handleStartPractice({
+      title: meta.title,
+      filterLabel: `${meta.subject} 單元練習`,
+      questionIds: qs.map((q) => q.id)
+    });
+  };
+
+  const handleOpenGuideUnit = (unit: UnitCode) => {
+    setGuideInitialUnit(unit);
+    setView('study-guide');
+  };
+
+  const handleOpenLab = (tabIdx: number) => {
+    setLabInitialTab(tabIdx);
+    setView('labs');
+  };
+
+  const handleExamSubmit = (attempt: ExamAttempt) => {
+    setProgress((prev) => {
+      let next = saveExamAttempt(prev, attempt);
+      for (const qid of attempt.questionIds) {
+        const chosen = attempt.answers[qid];
+        const q = QUESTION_BY_ID[qid];
+        if (chosen !== undefined && q) {
+          next = recordQuestionAnswer(next, qid, chosen, chosen === q.answerIndex);
+        }
+      }
+      void flushCloudSave(firebaseUser.uid, next);
+      return next;
+    });
+    setActiveExamConfig(null);
+    setReviewAttempt(attempt);
+    setView('exam-review');
+  };
+
+  const subHeaderMeta = (() => {
+    switch (view) {
+      case 'practice':
+        return {
+          title: activePractice?.title ?? '單元刷題練習',
+          detail: activePractice?.filterLabel
+        };
+      case 'exam-hub':
+        return { title: '正式體驗考區 & 模擬測驗', detail: '比照經濟部 iPAS 中級 CBT 規格（50題/90分鐘/70分獨立及格）' };
+      case 'exam-runner':
+        return { title: activeExamConfig?.title ?? '模擬測驗進行中', detail: '限時作答，交卷後統一計分並提供解析' };
+      case 'exam-review':
+        return { title: reviewAttempt?.title ?? '成績分析與解析', detail: '中級發證判定與逐題檢討' };
+      case 'study-guide':
+        return { title: '學習指南', detail: '依 iPAS 中級 11 大能力指標整理之重點、口訣與 Python 速查' };
+      case 'flashcards':
+        return { title: '名詞閃卡練習', detail: '66 張中級高頻術語卡 · 翻卡 / 快測 / 總清單' };
+      case 'quests':
+        return { title: '中級知識闖關地圖', detail: '情境判斷 · 管線排序 · 配對 · 程式追蹤挑戰' };
+      case 'labs':
+        return { title: '互動實驗室', detail: '混淆矩陣 ROC · 統計檢定精靈 · 過擬合與 AI ROI' };
+      case 'question-bank':
+        return { title: '完整題庫總覽', detail: '搜尋與瀏覽 L21 / L22 / L23 全部 165 題精選題庫' };
+      case 'analytics':
+        return { title: '我的學習紀錄與成熟度分析', detail: '六大構面完成度與 3 年單科保留追蹤' };
+      case 'admin':
+        return { title: '管理員審批中心', detail: '審核新帳號申請與檢視各學員雲端備考進度' };
+      default:
+        return {};
+    }
+  })();
+
+  if (progressLoading) {
+    return (
+      <div className="app-shell">
+        <Header
+          view="dashboard"
+          profileName={account.displayName}
+          userEmail={account.email}
+          isAdmin={isAdmin}
+          pendingCount={pendingCount}
+          syncStatus="saving"
+          selectedTrack={progress.selectedTrack}
+          onNavigate={setView}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onLogout={() => void handleLogout()}
+        />
+        <main className="page-container">
+          <div className="card" style={{ textAlign: 'center', padding: '48px 24px' }}>
+            <div style={{ fontSize: '2rem', marginBottom: '10px' }}>⏳</div>
+            <h2 style={{ margin: '0 0 6px' }}>正在同步您的雲端備考進度...</h2>
+            <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+              從台灣機房（asia-east1）載入帳號練習紀錄與本地離線快取中
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <Header
+        view={view}
+        subTitle={subHeaderMeta.title}
+        subDetail={subHeaderMeta.detail}
+        profileName={progress.profileName}
+        userEmail={account.email}
+        isAdmin={isAdmin}
+        pendingCount={pendingCount}
+        syncStatus={syncStatus}
+        selectedTrack={progress.selectedTrack}
+        onNavigate={(target) => {
+          if (target === 'study-guide') setGuideInitialUnit('overview');
+          setView(target);
+        }}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onLogout={() => void handleLogout()}
+      />
+
+      {view === 'dashboard' ? (
+        <DashboardView
+          progress={progress}
+          onChangeTrack={(track: TrackId) => setProgress((p) => ({ ...p, selectedTrack: track }))}
+          onNavigate={(target) => {
+            if (target === 'study-guide') setGuideInitialUnit('overview');
+            setView(target);
+          }}
+          onStartPractice={handleStartPractice}
+          onResumePractice={handleResumePractice}
+          onOpenGuideUnit={handleOpenGuideUnit}
+          onOpenLab={handleOpenLab}
+        />
+      ) : null}
+
+      <Suspense
+        fallback={
+          <main className="page-container">
+            <div className="card" style={{ textAlign: 'center', padding: '40px 24px', color: 'var(--text-muted)' }}>
+              ⏳ 正在載入學習模組...
+            </div>
+          </main>
+        }
+      >
+        {view === 'practice' && activePractice ? (
+          <PracticeView
+            session={activePractice}
+            progress={progress}
+            onUpdateSession={(next) => {
+              setActivePractice(next);
+              setProgress((p) => updateActivePracticeSession(p, next));
+            }}
+            onRecordAnswer={(qid, ansIdx, ok) =>
+              setProgress((p) => recordQuestionAnswer(p, qid, ansIdx, ok))
+            }
+            onToggleBookmark={(qid) => setProgress((p) => toggleBookmark(p, qid))}
+            onRestartWithIds={(title, filterLabel, ids) =>
+              handleStartPractice({ title, filterLabel, questionIds: ids })
+            }
+            onExit={() => setView('dashboard')}
+          />
+        ) : null}
+
+        {view === 'exam-hub' ? (
+          <ExamHubView
+            progress={progress}
+            onStartExam={(cfg) => {
+              setActiveExamConfig(cfg);
+              setView('exam-runner');
+            }}
+            onOpenReview={(att) => {
+              setReviewAttempt(att);
+              setView('exam-review');
+            }}
+          />
+        ) : null}
+
+        {view === 'exam-runner' && activeExamConfig ? (
+          <ExamRunnerView
+            config={activeExamConfig}
+            onSubmitAttempt={handleExamSubmit}
+            onCancel={() => {
+              setActiveExamConfig(null);
+              setView('exam-hub');
+            }}
+          />
+        ) : null}
+
+        {view === 'exam-review' && reviewAttempt ? (
+          <ExamReviewView
+            attempt={reviewAttempt}
+            progress={progress}
+            onToggleBookmark={(qid) => setProgress((p) => toggleBookmark(p, qid))}
+            onPracticeWrongIds={(ids) =>
+              handleStartPractice({
+                title: `${reviewAttempt.title} — 錯題加強特訓`,
+                filterLabel: '針對本次模擬考答錯題目重練',
+                questionIds: ids
+              })
+            }
+            onBackToHub={() => setView('exam-hub')}
+          />
+        ) : null}
+
+        {view === 'study-guide' ? (
+          <StudyGuideView
+            initialUnit={guideInitialUnit}
+            progress={progress}
+            onToggleSubsectionRead={(subId) =>
+              setProgress((p) => ({
+                ...p,
+                readGuideSubsections: p.readGuideSubsections.includes(subId)
+                  ? p.readGuideSubsections.filter((id) => id !== subId)
+                  : [...p.readGuideSubsections, subId]
+              }))
+            }
+            onMarkUnitRead={(_unit, subIds, markAll) =>
+              setProgress((p) => {
+                const set = new Set(p.readGuideSubsections);
+                for (const id of subIds) {
+                  if (markAll) set.add(id);
+                  else set.delete(id);
+                }
+                return { ...p, readGuideSubsections: Array.from(set) };
+              })
+            }
+            onStartUnitPractice={handlePracticeUnit}
+          />
+        ) : null}
+
+        {view === 'flashcards' ? (
+          <FlashcardView
+            progress={progress}
+            onRateCard={(cardId, status) =>
+              setProgress((p) => ({
+                ...p,
+                flashcardStatus: { ...p.flashcardStatus, [cardId]: status }
+              }))
+            }
+          />
+        ) : null}
+
+        {view === 'quests' ? (
+          <QuestView
+            progress={progress}
+            onCompleteStage={(stageId, stars, scorePct, xpBonus) =>
+              setProgress((p) => saveQuestResult(p, stageId, stars, scorePct, xpBonus))
+            }
+          />
+        ) : null}
+
+        {view === 'labs' ? <LabsView initialTab={labInitialTab} /> : null}
+
+        {view === 'question-bank' ? (
+          <QuestionBankView
+            progress={progress}
+            onToggleBookmark={(qid) => setProgress((p) => toggleBookmark(p, qid))}
+            onPracticeFiltered={(title, ids) =>
+              handleStartPractice({ title, filterLabel: '題庫總覽自選練習', questionIds: ids })
+            }
+          />
+        ) : null}
+
+        {view === 'analytics' ? (
+          <AnalyticsView
+            progress={progress}
+            onPracticeUnit={handlePracticeUnit}
+            onOpenReview={(att) => {
+              setReviewAttempt(att);
+              setView('exam-review');
+            }}
+            onAddRealLog={(log: RealExamLog) => setProgress((p) => addRealExamLog(p, log))}
+            onDeleteRealLog={(id) => setProgress((p) => deleteRealExamLog(p, id))}
+          />
+        ) : null}
+
+        {view === 'admin' && isAdmin ? (
+          <AdminView currentAdmin={account} accounts={allUsers} />
+        ) : null}
+      </Suspense>
+
+      {settingsOpen ? (
+        <Suspense fallback={null}>
+          <SettingsModal
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            firebaseUser={firebaseUser}
+            colorScheme={colorScheme}
+            onChangeColorScheme={onChangeColorScheme}
+            progress={progress}
+            onUpdateProfile={(patch) => setProgress((p) => ({ ...p, ...patch }))}
+            onImportProgress={(imported) => setProgress(imported)}
+            onResetProgress={() => {
+              const fresh = getDefaultProgress(account.displayName);
+              setProgress(fresh);
+              setActivePractice(null);
+              setReviewAttempt(null);
+            }}
+          />
+        </Suspense>
+      ) : null}
+    </div>
+  );
+}
+
+export default AuthenticatedApp;
