@@ -1,0 +1,203 @@
+:root {
+  color-scheme: light dark;
+
+  /* Light mode base values */
+  --bg-canvas-light: #f4f5f9;
+  --bg-surface-light: #ffffff;
+  --bg-subtle-light: #f8f9fd;
+  --bg-elevated-light: #eef0fa;
+  --border-light: #e2e5f0;
+  --border-strong-light: #cbd2e6;
+  --text-main-light: #1e2235;
+  --text-muted-light: #5a627a;
+  --text-faint-light: #7c85a0;
+
+  --brand-primary-light: #5256d8;
+  --brand-secondary-light: #6366f1;
+  --brand-soft-light: #eef0ff;
+  --brand-text-light: #ffffff;
+
+  --success-light: #059669;
+  --success-soft-light: #ecfdf5;
+  --success-border-light: #6ee7b7;
+
+  --danger-light: #dc2626;
+  --danger-soft-light: #fef2f2;
+  --danger-border-light: #fca5a5;
+
+  --warning-light: #d97706;
+  --warning-soft-light: #fffbeb;
+  --warning-border-light: #fcd34d;
+
+  --info-light: #0284c7;
+  --info-soft-light: #f0f9ff;
+  --info-border-light: #7dd3fc;
+
+  /* Dark mode base values */
+  --bg-canvas-dark: #0e1120;
+  --bg-surface-dark: #171b2e;
+  --bg-subtle-dark: #1f243d;
+  --bg-elevated-dark: #252c4a;
+  --border-dark: #2b3354;
+  --border-strong-dark: #3d4873;
+  --text-main-dark: #f1f5f9;
+  --text-muted-dark: #a6b0cc;
+  --text-faint-dark: #7d89aa;
+
+  --brand-primary-dark: #818cf8;
+  --brand-secondary-dark: #a5b4fc;
+  --brand-soft-dark: #252957;
+  --brand-text-dark: #0f1326;
+
+  --success-dark: #34d399;
+  --success-soft-dark: #0b2b22;
+  --success-border-dark: #10b981;
+
+  --danger-dark: #f87171;
+  --danger-soft-dark: #311419;
+  --danger-border-dark: #ef4444;
+
+  --warning-dark: #fbbf24;
+  --warning-soft-dark: #2e220b;
+  --warning-border-dark: #f59e0b;
+
+  --info-dark: #38bdf8;
+  --info-soft-dark: #0d273b;
+  --info-border-dark: #0284c7;
+
+  /* Active semantic tokens (fallback before @supports) */
+  --bg-canvas: var(--bg-canvas-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-subtle: var(--bg-subtle-light);
+  --bg-elevated: var(--bg-elevated-light);
+  --border-color: var(--border-light);
+  --border-strong: var(--border-strong-light);
+  --text-main: var(--text-main-light);
+  --text-muted: var(--text-muted-light);
+  --text-faint: var(--text-faint-light);
+
+  --brand-accent: var(--brand-primary-light);
+  --brand-secondary: var(--brand-secondary-light);
+  --brand-soft: var(--brand-soft-light);
+  --brand-on-accent: var(--brand-text-light);
+
+  --success: var(--success-light);
+  --success-soft: var(--success-soft-light);
+  --success-border: var(--success-border-light);
+
+  --danger: var(--danger-light);
+  --danger-soft: var(--danger-soft-light);
+  --danger-border: var(--danger-border-light);
+
+  --warning: var(--warning-light);
+  --warning-soft: var(--warning-soft-light);
+  --warning-border: var(--warning-border-light);
+
+  --info: var(--info-light);
+  --info-soft: var(--info-soft-light);
+  --info-border: var(--info-border-light);
+
+  /* Hero gradients inspired by ipasai01.imi.tw */
+  --grad-header: linear-gradient(135deg, #4b4fd3 0%, #6366f1 100%);
+  --grad-formal: linear-gradient(135deg, #5256d8 0%, #7c3aed 100%);
+  --grad-python: linear-gradient(135deg, #0d9488 0%, #0891b2 100%);
+  --grad-quest: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
+  --grad-lab: linear-gradient(135deg, #9333ea 0%, #c026d3 100%);
+
+  --shadow-sm: 0 2px 8px rgba(24, 32, 74, 0.05);
+  --shadow-md: 0 8px 24px rgba(24, 32, 74, 0.08);
+  --shadow-lg: 0 16px 40px rgba(24, 32, 74, 0.14);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  --font-sans: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Reflect <meta name="color-scheme"> override in CSS */
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  /* Fallback for browsers without light-dark() */
+  @media (prefers-color-scheme: dark) {
+    --bg-canvas: var(--bg-canvas-dark);
+    --bg-surface: var(--bg-surface-dark);
+    --bg-subtle: var(--bg-subtle-dark);
+    --bg-elevated: var(--bg-elevated-dark);
+    --border-color: var(--border-dark);
+    --border-strong: var(--border-strong-dark);
+    --text-main: var(--text-main-dark);
+    --text-muted: var(--text-muted-dark);
+    --text-faint: var(--text-faint-dark);
+
+    --brand-accent: var(--brand-primary-dark);
+    --brand-secondary: var(--brand-secondary-dark);
+    --brand-soft: var(--brand-soft-dark);
+    --brand-on-accent: var(--brand-text-dark);
+
+    --success: var(--success-dark);
+    --success-soft: var(--success-soft-dark);
+    --success-border: var(--success-border-dark);
+
+    --danger: var(--danger-dark);
+    --danger-soft: var(--danger-soft-dark);
+    --danger-border: var(--danger-border-dark);
+
+    --warning: var(--warning-dark);
+    --warning-soft: var(--warning-soft-dark);
+    --warning-border: var(--warning-border-dark);
+
+    --info: var(--info-dark);
+    --info-soft: var(--info-soft-dark);
+    --info-border: var(--info-border-dark);
+
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+    --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.48);
+  }
+
+  /* Modern CSS light-dark() follows color-scheme property automatically */
+  @supports (color: light-dark(white, black)) {
+    --bg-canvas: light-dark(var(--bg-canvas-light), var(--bg-canvas-dark));
+    --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
+    --bg-subtle: light-dark(var(--bg-subtle-light), var(--bg-subtle-dark));
+    --bg-elevated: light-dark(var(--bg-elevated-light), var(--bg-elevated-dark));
+    --border-color: light-dark(var(--border-light), var(--border-dark));
+    --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
+    --text-main: light-dark(var(--text-main-light), var(--text-main-dark));
+    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+    --text-faint: light-dark(var(--text-faint-light), var(--text-faint-dark));
+
+    --brand-accent: light-dark(var(--brand-primary-light), var(--brand-primary-dark));
+    --brand-secondary: light-dark(var(--brand-secondary-light), var(--brand-secondary-dark));
+    --brand-soft: light-dark(var(--brand-soft-light), var(--brand-soft-dark));
+    --brand-on-accent: light-dark(var(--brand-text-light), var(--brand-text-dark));
+
+    --success: light-dark(var(--success-light), var(--success-dark));
+    --success-soft: light-dark(var(--success-soft-light), var(--success-soft-dark));
+    --success-border: light-dark(var(--success-border-light), var(--success-border-dark));
+
+    --danger: light-dark(var(--danger-light), var(--danger-dark));
+    --danger-soft: light-dark(var(--danger-soft-light), var(--danger-soft-dark));
+    --danger-border: light-dark(var(--danger-border-light), var(--danger-border-dark));
+
+    --warning: light-dark(var(--warning-light), var(--warning-dark));
+    --warning-soft: light-dark(var(--warning-soft-light), var(--warning-soft-dark));
+    --warning-border: light-dark(var(--warning-border-light), var(--warning-border-dark));
+
+    --info: light-dark(var(--info-light), var(--info-dark));
+    --info-soft: light-dark(var(--info-soft-light), var(--info-soft-dark));
+    --info-border: light-dark(var(--info-border-light), var(--info-border-dark));
+
+    --shadow-sm: light-dark(0 2px 8px rgba(24, 32, 74, 0.05), 0 2px 8px rgba(0, 0, 0, 0.25));
+    --shadow-md: light-dark(0 8px 24px rgba(24, 32, 74, 0.08), 0 8px 24px rgba(0, 0, 0, 0.35));
+    --shadow-lg: light-dark(0 16px 40px rgba(24, 32, 74, 0.14), 0 18px 44px rgba(0, 0, 0, 0.48));
+  }
+}

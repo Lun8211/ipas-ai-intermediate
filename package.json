@@ -1,0 +1,27 @@
+{
+  "name": "ipas-ai-intermediate-practice",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "iPAS AI應用規劃師（中級）線上備考練習平台 — L21、L22、L23 完整題庫、Python 程式碼閱讀特訓、學習指南、閃卡、闖關與全真模擬考",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "validate": "node scripts/validate-bank.mjs"
+  },
+  "dependencies": {
+    "firebase": "^13.4.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

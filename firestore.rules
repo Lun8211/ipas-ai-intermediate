@@ -1,0 +1,425 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following Cloud Firestore structure
+// for the iPAS AI應用規劃師（中級）web application:
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, must equal {uid})
+//   - email: string (required, immutable, lowercase email, 1..120 chars)
+//   - displayName: string (required, 1..40 chars)
+//   - role: string (required, 'admin' | 'student'; only super-admin bootstrap or admin update may set 'admin')
+//   - status: string (required, 'pending' | 'approved' | 'rejected' | 'disabled'; applicants must start 'pending')
+//   - applicationNote: string (required, immutable after create, 0..300 chars)
+//   - createdAt: string (required, immutable, 1..40 chars)
+//   - updatedAt: string (required, 1..40 chars)
+//   - reviewedAt: string | null (optional, if string 1..40 chars; must be absent or null on applicant create)
+//   - reviewedBy: string | null (optional, if string 1..120 chars; must be absent or null on applicant create)
+//   - totalAnswered: int (optional, >= 0)
+//   - overallReadiness: int (optional, 0..100)
+//   - examCount: int (optional, >= 0)
+//   - lastActiveAt: string (optional, 0..40 chars)
+//
+// Collection: userProgress
+// Document ID: {uid} (Firebase Auth UID; accessible only to approved owner or admin)
+// Fields:
+//   - profileName: string (required, 1..40 chars)
+//   - selectedTrack: string (required, 'data-analysis' | 'machine-learning' | 'all')
+//   - targetExamDate: string (required, 0..20 chars)
+//   - answeredStats: map (required, <= 1000 entries)
+//   - bookmarks: list (required, <= 1000 items)
+//   - readGuideSubsections: list (required, <= 200 items)
+//   - flashcardStatus: map (required, <= 500 entries)
+//   - questProgress: map (required, <= 100 entries)
+//   - questTotalXp: int (required, >= 0)
+//   - examAttempts: list (required, <= 100 items)
+//   - activePracticeSession: map | null (required, if map: title, filterLabel, questionIds, currentIndex, answers, updatedAt)
+//   - realExamLogs: list (required, <= 100 items)
+//   - updatedAt: string (required, 1..40 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Authentication & Authorization Helper Functions
+    // ===============================================================
+
+    // Check if the request comes from an authenticated user
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user is the verified bootstrap super-admin
+    function isSuperAdmin() {
+      return isSignedIn() &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower() == 'huangchilun641@gmail.com' &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true;
+    }
+
+    // Check whether a user profile document exists for the given UID
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    // Read the user profile document data for the given UID
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    // Safely verify a loaded user document represents an approved admin
+    function isApprovedAdminDoc(doc) {
+      return 'role' in doc &&
+             'status' in doc &&
+             doc.role == 'admin' &&
+             doc.status == 'approved';
+    }
+
+    // Safely verify a loaded user document represents an approved user
+    function isApprovedDoc(doc) {
+      return 'status' in doc && doc.status == 'approved';
+    }
+
+    // Check if the caller is a promoted, currently-approved admin in users/{uid}
+    function isPromotedAdmin() {
+      return isSignedIn() &&
+             userDocExists(request.auth.uid) &&
+             isApprovedAdminDoc(userDoc(request.auth.uid));
+    }
+
+    // Check if the caller is either the super-admin or a promoted approved admin
+    function isAdmin() {
+      return isSuperAdmin() || isPromotedAdmin();
+    }
+
+    // Check if the caller is an admin OR the owner whose account status is 'approved'
+    function isApprovedUser(uid) {
+      return isAdmin() ||
+             (isSignedIn() &&
+              request.auth.uid == uid &&
+              userDocExists(uid) &&
+              isApprovedDoc(userDoc(uid)));
+    }
+
+    // ===============================================================
+    // Generic Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function validStringLength(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             validStringLength(data[field], minLen, maxLen);
+    }
+
+    function isOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             validStringLength(data[field], minLen, maxLen);
+    }
+
+    function isOptionalIntMin(data, field, minVal) {
+      return !(field in data) ||
+             (data[field] is int && data[field] >= minVal);
+    }
+
+    function isOptionalIntRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+             (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalFieldUnchanged(field) {
+      return (!(field in resource.data) && !(field in request.resource.data)) ||
+             (field in resource.data &&
+              field in request.resource.data &&
+              request.resource.data[field] == resource.data[field]);
+    }
+
+    // ===============================================================
+    // Domain Validators: users/{uid}
+    // ===============================================================
+
+    function isValidUserDoc(data, uid) {
+      return hasRequiredFields(data, [
+               'uid',
+               'email',
+               'displayName',
+               'role',
+               'status',
+               'applicationNote',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'uid',
+               'email',
+               'displayName',
+               'role',
+               'status',
+               'applicationNote',
+               'createdAt',
+               'updatedAt',
+               'reviewedAt',
+               'reviewedBy',
+               'totalAnswered',
+               'overallReadiness',
+               'examCount',
+               'lastActiveAt'
+             ]) &&
+             data.uid is string &&
+             data.uid == uid &&
+             validStringLength(data.email, 1, 120) &&
+             data.email == data.email.lower() &&
+             isValidEmail(data.email) &&
+             validStringLength(data.displayName, 1, 40) &&
+             data.role in ['admin', 'student'] &&
+             data.status in ['pending', 'approved', 'rejected', 'disabled'] &&
+             validStringLength(data.applicationNote, 0, 300) &&
+             validStringLength(data.createdAt, 1, 40) &&
+             validStringLength(data.updatedAt, 1, 40) &&
+             isOptionalNullableString(data, 'reviewedAt', 1, 40) &&
+             isOptionalNullableString(data, 'reviewedBy', 1, 120) &&
+             isOptionalIntMin(data, 'totalAnswered', 0) &&
+             isOptionalIntRange(data, 'overallReadiness', 0, 100) &&
+             isOptionalIntMin(data, 'examCount', 0) &&
+             isOptionalString(data, 'lastActiveAt', 0, 40);
+    }
+
+    // Case A (Create): Verified super-admin self-bootstrap
+    function isValidSuperAdminCreate(uid) {
+      return isSuperAdmin() &&
+             request.auth.uid == uid &&
+             request.resource.data.uid == uid &&
+             request.resource.data.email == 'huangchilun641@gmail.com' &&
+             request.resource.data.role == 'admin' &&
+             request.resource.data.status == 'approved';
+    }
+
+    // Case B (Create): Regular user registration (forced student + pending + unreviewed)
+    function isValidApplicantCreate(uid) {
+      return isSignedIn() &&
+             request.auth.uid == uid &&
+             request.resource.data.uid == uid &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             request.auth.token.email.size() > 0 &&
+             request.resource.data.email == request.auth.token.email.lower() &&
+             request.resource.data.role == 'student' &&
+             request.resource.data.status == 'pending' &&
+             (!('reviewedAt' in request.resource.data) || request.resource.data.reviewedAt == null) &&
+             (!('reviewedBy' in request.resource.data) || request.resource.data.reviewedBy == null);
+    }
+
+    // Case A (Update): Admin review / role & status management / stats updates
+    function isValidAdminUserUpdate() {
+      return isAdmin() &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'status',
+               'role',
+               'reviewedAt',
+               'reviewedBy',
+               'updatedAt',
+               'displayName',
+               'totalAnswered',
+               'overallReadiness',
+               'examCount',
+               'lastActiveAt'
+             ]) &&
+             request.resource.data.uid == resource.data.uid &&
+             request.resource.data.email == resource.data.email &&
+             request.resource.data.createdAt == resource.data.createdAt &&
+             request.resource.data.applicationNote == resource.data.applicationNote &&
+             (resource.data.email != 'huangchilun641@gmail.com' ||
+              (request.resource.data.role == 'admin' &&
+               request.resource.data.status == 'approved'));
+    }
+
+    // Case B (Update): Non-admin owner self-service profile & telemetry updates only
+    function isValidOwnerUserUpdate(uid) {
+      return isSignedIn() &&
+             request.auth.uid == uid &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'displayName',
+               'updatedAt',
+               'totalAnswered',
+               'overallReadiness',
+               'examCount',
+               'lastActiveAt'
+             ]) &&
+             request.resource.data.uid == resource.data.uid &&
+             request.resource.data.email == resource.data.email &&
+             request.resource.data.role == resource.data.role &&
+             request.resource.data.status == resource.data.status &&
+             request.resource.data.createdAt == resource.data.createdAt &&
+             request.resource.data.applicationNote == resource.data.applicationNote &&
+             isOptionalFieldUnchanged('reviewedAt') &&
+             isOptionalFieldUnchanged('reviewedBy');
+    }
+
+    // ===============================================================
+    // Domain Validators: userProgress/{uid}
+    // ===============================================================
+
+    function isValidActivePracticeSession(session) {
+      return session == null ||
+             (session is map &&
+              hasOnlyAllowedFields(session, [
+                'title',
+                'filterLabel',
+                'questionIds',
+                'currentIndex',
+                'answers',
+                'updatedAt'
+              ]) &&
+              (!('title' in session) || validStringLength(session.title, 0, 200)) &&
+              (!('filterLabel' in session) || validStringLength(session.filterLabel, 0, 200)) &&
+              (!('questionIds' in session) ||
+               (session.questionIds is list &&
+                session.questionIds.size() <= 500 &&
+                (session.questionIds.size() == 0 ||
+                 validStringLength(session.questionIds[0], 1, 64)))) &&
+              (!('currentIndex' in session) ||
+               (session.currentIndex is int && session.currentIndex >= 0)) &&
+              (!('answers' in session) ||
+               (session.answers is map && session.answers.size() <= 500)) &&
+              (!('updatedAt' in session) || validStringLength(session.updatedAt, 1, 40)));
+    }
+
+    function isValidUserProgressDoc(data) {
+      return hasRequiredFields(data, [
+               'profileName',
+               'selectedTrack',
+               'targetExamDate',
+               'answeredStats',
+               'bookmarks',
+               'readGuideSubsections',
+               'flashcardStatus',
+               'questProgress',
+               'questTotalXp',
+               'examAttempts',
+               'activePracticeSession',
+               'realExamLogs',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields(data, [
+               'profileName',
+               'selectedTrack',
+               'targetExamDate',
+               'answeredStats',
+               'bookmarks',
+               'readGuideSubsections',
+               'flashcardStatus',
+               'questProgress',
+               'questTotalXp',
+               'examAttempts',
+               'activePracticeSession',
+               'realExamLogs',
+               'updatedAt'
+             ]) &&
+             validStringLength(data.profileName, 1, 40) &&
+             data.selectedTrack in ['data-analysis', 'machine-learning', 'all'] &&
+             validStringLength(data.targetExamDate, 0, 20) &&
+             data.answeredStats is map &&
+             data.answeredStats.size() <= 1000 &&
+             data.bookmarks is list &&
+             data.bookmarks.size() <= 1000 &&
+             (data.bookmarks.size() == 0 || validStringLength(data.bookmarks[0], 1, 64)) &&
+             data.readGuideSubsections is list &&
+             data.readGuideSubsections.size() <= 200 &&
+             (data.readGuideSubsections.size() == 0 ||
+              validStringLength(data.readGuideSubsections[0], 1, 64)) &&
+             data.flashcardStatus is map &&
+             data.flashcardStatus.size() <= 500 &&
+             data.questProgress is map &&
+             data.questProgress.size() <= 100 &&
+             data.questTotalXp is int &&
+             data.questTotalXp >= 0 &&
+             data.examAttempts is list &&
+             data.examAttempts.size() <= 100 &&
+             (data.examAttempts.size() == 0 || data.examAttempts[0] is map) &&
+             isValidActivePracticeSession(data.activePracticeSession) &&
+             data.realExamLogs is list &&
+             data.realExamLogs.size() <= 100 &&
+             (data.realExamLogs.size() == 0 || data.realExamLogs[0] is map) &&
+             validStringLength(data.updatedAt, 1, 40);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User account registry & approval workflow (contains PII: email)
+    match /users/{uid} {
+      // Only the account owner or an admin may read a specific user profile
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+
+      // Only admins may list/enumerate user accounts
+      allow list: if isAdmin();
+
+      // Super-admin self-bootstraps with verified email; applicants start as pending students
+      allow create: if isValidUserDoc(request.resource.data, uid) &&
+                       (isValidSuperAdminCreate(uid) || isValidApplicantCreate(uid));
+
+      // Both admin and owner updates validate full schema & restrict modifiable fields
+      allow update: if isValidUserDoc(request.resource.data, uid) &&
+                       (isValidAdminUserUpdate() || isValidOwnerUserUpdate(uid));
+
+      // Admins may delete non-self, non-super-admin accounts
+      allow delete: if isAdmin() &&
+                       request.auth.uid != uid &&
+                       (!('email' in resource.data) ||
+                        resource.data.email != 'huangchilun641@gmail.com');
+    }
+
+    // Cloud-synced study progress (locked to approved users and admins)
+    match /userProgress/{uid} {
+      // Approved owner or admin may read a specific user's progress
+      allow get: if isApprovedUser(uid) || isAdmin();
+
+      // Only admins may list userProgress documents
+      allow list: if isAdmin();
+
+      // Only approved owner or admin may create/update, strictly validated against schema
+      allow create, update: if isApprovedUser(uid) &&
+                               isValidUserProgressDoc(request.resource.data);
+
+      // Admins may delete another user's progress (protecting self and super-admin)
+      allow delete: if isAdmin() &&
+                       request.auth.uid != uid &&
+                       (!userDocExists(uid) ||
+                        !('email' in userDoc(uid)) ||
+                        userDoc(uid).email != 'huangchilun641@gmail.com');
+    }
+
+    // Default deny for all other collections, subcollections, and documents
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

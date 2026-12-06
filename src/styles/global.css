@@ -1,0 +1,180 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-sans);
+  line-height: 1.6;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--bg-canvas);
+  color: var(--text-main);
+  accent-color: var(--brand-accent);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, p {
+  margin-top: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: 2px;
+}
+
+/* Always keep code blocks in dark mode for consistent syntax legibility */
+.code-block {
+  color-scheme: only dark;
+  background: #111629;
+  color: #e2e8f0;
+  accent-color: #818cf8;
+  border: 1px solid #262f4d;
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin: 12px 0;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.65;
+  tab-size: 4;
+}
+
+.code-block code {
+  color: #e2e8f0;
+  font-family: inherit;
+}
+
+.py-kw { color: #c084fc; font-weight: 600; }
+.py-fn { color: #60a5fa; }
+.py-str { color: #34d399; }
+.py-num { color: #fbbf24; }
+.py-cm { color: #64748b; font-style: italic; }
+.py-mod { color: #2dd4bf; }
+
+/* Mandatory Modal Dialog Scroll & Backdrop Rules (Modern Web Guidance) */
+dialog {
+  color: var(--text-main);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 0;
+  max-width: min(92vw, 560px);
+  width: 100%;
+  margin: auto;
+}
+
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(15, 18, 33, 0.58);
+  backdrop-filter: blur(4px);
+}
+
+/* Mobile Slide-in Navigation Drawer Dialog */
+dialog.nav-drawer {
+  --drawer-width: min(22rem, 84dvw);
+  inset: 0;
+  width: var(--drawer-width);
+  height: 100dvh;
+  max-width: var(--drawer-width);
+  max-height: 100dvh;
+  margin: 0 auto 0 0;
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+  border: 0;
+  border-right: 1px solid var(--border-color);
+  overflow: hidden;
+}
+
+dialog.nav-drawer[open] {
+  display: flex;
+  flex-direction: column;
+  animation: drawer-slide-in 0.22s ease-out;
+}
+
+@keyframes drawer-slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.nav-drawer[open] {
+    animation: none;
+  }
+}
+
+/* Brand-consistent form fallback where accent-color is unsupported */
+@supports not (accent-color: auto) {
+  progress {
+    -webkit-appearance: none;
+    appearance: none;
+    border: none;
+    background: var(--border-color);
+    height: 8px;
+    border-radius: 999px;
+  }
+  progress::-webkit-progress-bar {
+    background: var(--border-color);
+    border-radius: 999px;
+  }
+  progress::-webkit-progress-value {
+    background: var(--brand-accent);
+    border-radius: 999px;
+  }
+  progress::-moz-progress-bar {
+    background: var(--brand-accent);
+    border-radius: 999px;
+  }
+  input[type="range"] {
+    accent-color: var(--brand-accent);
+  }
+}
+
+.sr-only {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
