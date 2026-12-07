@@ -1,6 +1,6 @@
 import { EXAM_RULES, getTrackSubjects, getUnitsByTrack, UNITS } from '../data/curriculum';
 import { FLASHCARDS } from '../data/flashcards';
-import { ALL_QUESTIONS, getQuestionsByUnit } from '../data/questions';
+import { getAllQuestions, getQuestionsByUnit } from '../data/questions';
 import { QUEST_STAGES } from '../data/quests';
 import { STUDY_GUIDES } from '../data/studyGuide';
 import type { SubjectCode, TrackId, UnitCode, UserProgress } from '../types/ipas';
@@ -63,7 +63,7 @@ export function computeUnitReadiness(progress: UserProgress, unitCode: UnitCode)
   const accuracyPct = totalAttempts > 0 ? Math.round((correctAttempts / totalAttempts) * 1000) / 10 : 0;
   const volumeRatio = Math.min(1, answeredUnique / Math.max(1, targetThreshold));
   const accRatio = totalAttempts > 0 ? Math.min(1, accuracyPct / 80) : 0;
-  const mastered = answeredUnique >= targetThreshold && accuracyPct >= 80;
+  const mastered = targetThreshold > 0 && answeredUnique >= targetThreshold && accuracyPct >= 80;
   const unitCompletionPct = Math.round((volumeRatio * 0.45 + accRatio * 0.55) * 1000) / 10;
 
   return {
@@ -280,7 +280,7 @@ export function getQuestTitle(xp: number): string {
 
 export function getWeakQuestionIds(progress: UserProgress, track: TrackId): string[] {
   const subs = getTrackSubjects(track);
-  return ALL_QUESTIONS.filter((q) => subs.includes(q.subject))
+  return getAllQuestions().filter((q) => subs.includes(q.subject))
     .map((q) => {
       const st = progress.answeredStats[q.id];
       if (!st || st.wrongCount === 0) return null;

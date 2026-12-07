@@ -2,7 +2,14 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { signOut, type User } from 'firebase/auth';
 import { Header } from './components/Header';
 import { getUnitMeta } from './data/curriculum';
-import { getQuestionsByUnit, QUESTION_BY_ID, shuffleItems } from './data/questions';
+import {
+  getAllQuestions,
+  getQuestionById,
+  getQuestionsByUnit,
+  setRuntimeQuestions,
+  shuffleItems
+} from './data/questions';
+import { fetchRemoteBank } from './data/remoteBank';
 import { auth } from './lib/firebase';
 import type {
   ActivePracticeSession,
@@ -10,6 +17,7 @@ import type {
   ColorSchemePreference,
   ExamAttempt,
   RealExamLog,
+  RemoteBankData,
   SubjectCode,
   TrackId,
   UnitCode,
@@ -85,6 +93,10 @@ export function AuthenticatedApp({
     getDefaultProgress(account.displayName)
   );
   const [progressLoading, setProgressLoading] = useState<boolean>(true);
+  const [remoteBank, setRemoteBank] = useState<RemoteBankData | null>(null);
+  const [bankLoading, setBankLoading] = useState<boolean>(true);
+  const [refreshingBank, setRefreshingBank] = useState<boolean>(false);
+  const [bankError, setBankError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [allUsers, setAllUsers] = useState<UserAccountDoc[]>([]);
 
@@ -163,6 +175,26 @@ export function AuthenticatedApp({
       cancelled = true;
     };
   }, [firebaseUser.uid, account.displayName]);
+
+  const loadBank = useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) setRefreshingBank(true);
+    else setBankLoading(true);
+    setBankError(null);
+    try {
+      const data = await fetchRemoteBank(forceRefresh);
+      setRuntimeQuestions(data.questions);
+      setRemoteBank(data);
+    } catch (err) {
+      setBankError((err as Error)?.message ?? '公開題庫載入失敗，請檢查網路後重試。');
+    } finally {
+      setBankLoading(false);
+      setRefreshingBank(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBank(false);
+  }, [loadBank]);
 
   // Admin-only live subscription on all user accounts
   useEffect(() => {
@@ -269,7 +301,7 @@ export function AuthenticatedApp({
       let next = saveExamAttempt(prev, attempt);
       for (const qid of attempt.questionIds) {
         const chosen = attempt.answers[qid];
-        const q = QUESTION_BY_ID[qid];
+        const q = getQuestionById(qid);
         if (chosen !== undefined && q) {
           next = recordQuestionAnswer(next, qid, chosen, chosen === q.answerIndex);
         }
@@ -298,13 +330,19 @@ export function AuthenticatedApp({
       case 'study-guide':
         return { title: '學習指南', detail: '依 iPAS 中級 11 大能力指標整理之重點、口訣與 Python 速查' };
       case 'flashcards':
-        return { title: '名詞閃卡練習', detail: '66 張中級高頻術語卡 · 翻卡 / 快測 / 總清單' };
+        return {
+          title: '名詞閃卡與每日觀念卡',
+          detail: `66 張術語閃卡 ＋ ${remoteBank?.concepts.length ?? 0} 張公開觀念卡`
+        };
       case 'quests':
         return { title: '中級知識闖關地圖', detail: '情境判斷 · 管線排序 · 配對 · 程式追蹤挑戰' };
       case 'labs':
         return { title: '互動實驗室', detail: '混淆矩陣 ROC · 統計檢定精靈 · 過擬合與 AI ROI' };
       case 'question-bank':
-        return { title: '完整題庫總覽', detail: '搜尋與瀏覽 L21 / L22 / L23 全部 165 題精選題庫' };
+        return {
+          title: '完整題庫總覽',
+          detail: `搜尋與瀏覽官方公開 JSON 全部 ${getAllQuestions().length} 題中級題庫`
+        };
       case 'analytics':
         return { title: '我的學習紀錄與成熟度分析', detail: '六大構面完成度與 3 年單科保留追蹤' };
       case 'admin':
@@ -314,7 +352,7 @@ export function AuthenticatedApp({
     }
   })();
 
-  if (progressLoading) {
+  if (progressLoading || bankLoading) {
     return (
       <div className="app-shell">
         <Header
@@ -332,10 +370,41 @@ export function AuthenticatedApp({
         <main className="page-container">
           <div className="card" style={{ textAlign: 'center', padding: '48px 24px' }}>
             <div style={{ fontSize: '2rem', marginBottom: '10px' }}>⏳</div>
-            <h2 style={{ margin: '0 0 6px' }}>正在同步您的雲端備考進度...</h2>
+            <h2 style={{ margin: '0 0 6px' }}>正在載入官方公開題庫與雲端進度...</h2>
             <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-              從台灣機房（asia-east1）載入帳號練習紀錄與本地離線快取中
+              連線至公開題庫 JSON（questions / concepts / exam-dates）與台灣機房進度同步中
             </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!remoteBank && bankError) {
+    return (
+      <div className="app-shell">
+        <Header
+          view="dashboard"
+          profileName={account.displayName}
+          userEmail={account.email}
+          isAdmin={isAdmin}
+          pendingCount={pendingCount}
+          syncStatus={syncStatus}
+          selectedTrack={progress.selectedTrack}
+          onNavigate={setView}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onLogout={() => void handleLogout()}
+        />
+        <main className="page-container">
+          <div className="card" style={{ textAlign: 'center', padding: '48px 24px' }}>
+            <div style={{ fontSize: '2rem', marginBottom: '10px' }}>⚠️</div>
+            <h2 style={{ margin: '0 0 8px' }}>公開題庫載入失敗</h2>
+            <p style={{ margin: '0 0 18px', color: 'var(--text-muted)', fontSize: '0.92rem' }}>
+              {bankError}
+            </p>
+            <button type="button" className="btn btn--primary" onClick={() => void loadBank(true)}>
+              🔄 重新載入公開題庫
+            </button>
           </div>
         </main>
       </div>
@@ -365,6 +434,12 @@ export function AuthenticatedApp({
       {view === 'dashboard' ? (
         <DashboardView
           progress={progress}
+          remoteBank={remoteBank}
+          refreshingBank={refreshingBank}
+          onRefreshBank={() => void loadBank(true)}
+          onSelectExamDate={(examDate) =>
+            setProgress((p) => ({ ...p, targetExamDate: examDate }))
+          }
           onChangeTrack={(track: TrackId) => setProgress((p) => ({ ...p, selectedTrack: track }))}
           onNavigate={(target) => {
             if (target === 'study-guide') setGuideInitialUnit('overview');
@@ -408,6 +483,7 @@ export function AuthenticatedApp({
         {view === 'exam-hub' ? (
           <ExamHubView
             progress={progress}
+            examDates={remoteBank?.examDates ?? null}
             onStartExam={(cfg) => {
               setActiveExamConfig(cfg);
               setView('exam-runner');
@@ -450,6 +526,7 @@ export function AuthenticatedApp({
           <StudyGuideView
             initialUnit={guideInitialUnit}
             progress={progress}
+            officialGuides={remoteBank?.meta.guides ?? {}}
             onToggleSubsectionRead={(subId) =>
               setProgress((p) => ({
                 ...p,
@@ -475,6 +552,7 @@ export function AuthenticatedApp({
         {view === 'flashcards' ? (
           <FlashcardView
             progress={progress}
+            concepts={remoteBank?.concepts ?? []}
             onRateCard={(cardId, status) =>
               setProgress((p) => ({
                 ...p,

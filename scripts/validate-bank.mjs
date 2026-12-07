@@ -26,60 +26,131 @@ async function bundleAndLoad(entryRelPath) {
 }
 
 async function main() {
-  const { ALL_QUESTIONS } = await bundleAndLoad('src/data/questions.ts');
+  // 0. Ensure no hardcoded self-written question banks remain
+  for (const legacyFile of ['src/data/l21Questions.ts', 'src/data/l22Questions.ts', 'src/data/l23Questions.ts']) {
+    assert.ok(!fs.existsSync(path.join(ROOT, legacyFile)), `Legacy hardcoded question bank still exists: ${legacyFile}`);
+  }
+
+  // 1. Validate live remote JSON adapters (questions, concepts, exam-dates, webp images)
+  const {
+    adaptRemoteQuestions,
+    adaptRemoteConcepts,
+    adaptRemoteExamDates,
+    resolveQuestionImageUrl,
+    QUESTIONS_JSON_URL,
+    CONCEPTS_JSON_URL,
+    EXAM_DATES_JSON_URL
+  } = await bundleAndLoad('src/data/remoteBank.ts');
   const { UNITS } = await bundleAndLoad('src/data/curriculum.ts');
   const { STUDY_GUIDES } = await bundleAndLoad('src/data/studyGuide.ts');
   const { FLASHCARDS } = await bundleAndLoad('src/data/flashcards.ts');
   const { QUEST_STAGES } = await bundleAndLoad('src/data/quests.ts');
 
+  assert.equal(QUESTIONS_JSON_URL, 'https://yazelin.github.io/ipas-ai-quiz/questions.json');
+  assert.equal(CONCEPTS_JSON_URL, 'https://yazelin.github.io/ipas-ai-quiz/concepts.json');
+  assert.equal(EXAM_DATES_JSON_URL, 'https://yazelin.github.io/ipas-ai-quiz/exam-dates.json');
+  assert.equal(
+    resolveQuestionImageUrl('114-2-m-s2-q39', 'assets/114-2-m-s2-q39.webp'),
+    'https://yazelin.github.io/ipas-ai-quiz/assets/114-2-m-s2-q39.webp'
+  );
+
+  const sampleRawQuestions = {
+    meta: {
+      title: 'iPAS AI 應用規劃師 模擬考練習',
+      defaultTimeLimitMin: 90,
+      guides: {
+        '科目1：人工智慧基礎概論': 'https://example.com/basic.pdf',
+        '科目1：人工智慧技術應用規劃': 'https://example.com/l21.pdf',
+        '科目2：大數據處理分析與應用': 'https://example.com/l22.pdf',
+        '科目3：機器學習技術與應用': 'https://example.com/l23.pdf'
+      }
+    },
+    questions: [
+      {
+        id: '114-4-b-s1-q1',
+        level: '初級',
+        round: '114年第四次',
+        subject: '科目1：人工智慧基礎概論',
+        chapter: '人工智慧概念',
+        topic: 'AI治理',
+        question: '初級範例題目',
+        options: ['A', 'B', 'C', 'D'],
+        answer: 0,
+        explanation: '應被過濾掉的初級題目'
+      },
+      {
+        id: '114-2-m-s1-q1',
+        level: '中級',
+        round: '114年第二次',
+        subject: '科目1：人工智慧技術應用規劃',
+        chapter: 'AI技術應用（NLP/CV/生成式/多模態）',
+        topic: '情感分析',
+        question: '某電商企業情感分析題幹',
+        options: ['選A', '選B', '選C', '選D'],
+        answer: 1,
+        explanation: '完整官方題庫解析'
+      },
+      {
+        id: '114-2-m-s2-q39',
+        level: '中級',
+        round: '114年第二次',
+        subject: '科目2：大數據處理分析與應用',
+        chapter: '統計與機率基礎',
+        topic: '卜瓦松分佈',
+        question: '附圖程式碼展示資料處理，請問下列敘述何者正確？',
+        options: ['選項1', '選項2', '選項3', '選項4'],
+        answer: 2,
+        explanation: 'Poisson 分佈解析',
+        image: 'assets/114-2-m-s2-q39.webp'
+      },
+      {
+        id: 'lg-m-s3-q1',
+        level: '中級',
+        round: '學習指引',
+        subject: '科目3：機器學習技術與應用',
+        chapter: '科目3：機器學習技術與應用',
+        topic: '',
+        source: '學習指引',
+        question: '如何使用 Scikit-learn Pipeline 避免資料洩漏與進行交叉驗證？',
+        options: ['作法A', '作法B', '作法C', '作法D'],
+        answer: 0,
+        explanation: 'Pipeline 學習指引解析'
+      }
+    ]
+  };
+
+  const adapted = adaptRemoteQuestions(sampleRawQuestions);
+  assert.equal(adapted.questions.length, 3, 'Should keep only 中級 questions');
+  assert.equal(adapted.meta.guides.L21, 'https://example.com/l21.pdf');
+  assert.equal(adapted.meta.guides.L22, 'https://example.com/l22.pdf');
+  assert.equal(adapted.meta.guides.L23, 'https://example.com/l23.pdf');
+
   const unitToSubject = new Map(UNITS.map((u) => [u.code, u.subject]));
-
-  // 1. Subject counts
-  const bySubject = { L21: 0, L22: 0, L23: 0 };
-  const codeBySubject = { L21: 0, L22: 0, L23: 0 };
-  const sourceCounts = { 'official-style': 0, extended: 0 };
-  const seenIds = new Set();
-  const seenStems = new Set();
-
-  for (const q of ALL_QUESTIONS) {
-    assert.ok(!seenIds.has(q.id), `Duplicate question id: ${q.id}`);
-    seenIds.add(q.id);
-
-    assert.ok(!seenStems.has(q.stem), `Duplicate question stem on ${q.id}`);
-    seenStems.add(q.stem);
-
-    assert.ok(['L21', 'L22', 'L23'].includes(q.subject), `Invalid subject on ${q.id}`);
-    assert.equal(
-      unitToSubject.get(q.unit),
-      q.subject,
-      `Unit ${q.unit} does not belong to subject ${q.subject} (${q.id})`
-    );
-    assert.ok(q.indicator && q.indicator.startsWith(q.unit), `Indicator ${q.indicator} mismatch on ${q.id}`);
-
-    assert.equal(q.options.length, 4, `Question ${q.id} must have 4 options`);
-    const optSet = new Set(q.options.map((o) => o.trim()));
-    assert.equal(optSet.size, 4, `Duplicate or empty option on ${q.id}`);
-    for (const opt of q.options) {
-      assert.ok(opt.trim().length > 0, `Empty option on ${q.id}`);
-    }
-    assert.ok([0, 1, 2, 3].includes(q.answerIndex), `Invalid answerIndex on ${q.id}`);
-    assert.ok(q.explanation.trim().length >= 15, `Explanation too short on ${q.id}`);
-    assert.ok(q.keyTakeaway.trim().length >= 5, `keyTakeaway too short on ${q.id}`);
-
-    if (q.questionType === 'code') {
-      assert.ok(q.codeSnippet && q.codeSnippet.trim().length > 5, `Code question ${q.id} missing codeSnippet`);
-      codeBySubject[q.subject] += 1;
-    }
-
-    bySubject[q.subject] += 1;
-    sourceCounts[q.source] += 1;
+  for (const q of adapted.questions) {
+    assert.equal(unitToSubject.get(q.unit), q.subject);
   }
+  assert.equal(adapted.questions[0].source, 'past-exam');
+  assert.equal(adapted.questions[1].imageUrl, 'https://yazelin.github.io/ipas-ai-quiz/assets/114-2-m-s2-q39.webp');
+  assert.equal(adapted.questions[2].source, 'study-guide');
+  assert.equal(adapted.questions[2].unit, 'L233');
 
-  assert.ok(bySubject.L21 >= 55, `Expected L21 >= 55, got ${bySubject.L21}`);
-  assert.ok(bySubject.L22 >= 55, `Expected L22 >= 55, got ${bySubject.L22}`);
-  assert.ok(bySubject.L23 >= 55, `Expected L23 >= 55, got ${bySubject.L23}`);
-  assert.ok(codeBySubject.L22 >= 12, `Expected L22 code Qs >= 12, got ${codeBySubject.L22}`);
-  assert.ok(codeBySubject.L23 >= 12, `Expected L23 code Qs >= 12, got ${codeBySubject.L23}`);
+  const sampleConcepts = adaptRemoteConcepts({
+    cards: [
+      { level: '初級', subject: '科目1：人工智慧基礎概論', chapter: '概念', title: '弱AI', body: '說明' },
+      { level: '中級', subject: '科目2：大數據處理分析與應用', chapter: '統計', title: 'P-value', body: '中級說明' }
+    ]
+  });
+  assert.equal(sampleConcepts.length, 1);
+  assert.equal(sampleConcepts[0].subject, 'L22');
+
+  const sampleDates = adaptRemoteExamDates({
+    note: '官方日期',
+    pass: '單科70',
+    brochure: 'https://example.com/brochure.pdf',
+    exams: { 初級: ['2026-03-21'], 中級: ['2026-05-23', '2026-11-14'] },
+    after: { '2026-05-23': { score: '2026-06-12', cert: '2026-07-31' } }
+  });
+  assert.ok(sampleDates && sampleDates.exams['中級'].length === 2);
 
   // 2. Study guide completeness (all 11 units)
   assert.equal(STUDY_GUIDES.length, 11, `Expected 11 study guide units, got ${STUDY_GUIDES.length}`);
@@ -139,9 +210,7 @@ async function main() {
   }
 
   console.log('✅ Validation passed!');
-  console.log(`   Questions: Total=${ALL_QUESTIONS.length} (L21=${bySubject.L21}, L22=${bySubject.L22}, L23=${bySubject.L23})`);
-  console.log(`   Python Code Qs: L22=${codeBySubject.L22}, L23=${codeBySubject.L23}`);
-  console.log(`   Sources: official-style=${sourceCounts['official-style']}, extended=${sourceCounts.extended}`);
+  console.log(`   Remote Adapters: questions=${adapted.questions.length} sample verified, concepts=${sampleConcepts.length}, examDates=${sampleDates.exams['中級'].length}`);
   console.log(`   Study Guide Units: ${STUDY_GUIDES.length}, Flashcards: ${FLASHCARDS.length}, Quest Stages: ${QUEST_STAGES.length}`);
 }
 

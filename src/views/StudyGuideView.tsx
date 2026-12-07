@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, CheckCircle2, ChevronRight, Menu, Play, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronRight, ExternalLink, Menu, Play, X } from 'lucide-react';
 import { SUBJECTS } from '../data/curriculum';
 import { getQuestionsByUnit } from '../data/questions';
 import { STUDY_GUIDES } from '../data/studyGuide';
@@ -9,6 +9,7 @@ import { CodeSnippet } from '../utils/pythonHighlight';
 interface StudyGuideViewProps {
   initialUnit: UnitCode | 'overview';
   progress: UserProgress;
+  officialGuides?: Partial<Record<SubjectCode, string>>;
   onToggleSubsectionRead: (subId: string) => void;
   onMarkUnitRead: (unit: UnitCode, subIds: string[], markAll: boolean) => void;
   onStartUnitPractice: (unit: UnitCode) => void;
@@ -17,6 +18,7 @@ interface StudyGuideViewProps {
 export function StudyGuideView({
   initialUnit,
   progress,
+  officialGuides = {},
   onToggleSubsectionRead,
   onMarkUnitRead,
   onStartUnitPractice
@@ -185,9 +187,22 @@ export function StudyGuideView({
                 const guides = STUDY_GUIDES.filter((g) => g.subject === subCode);
                 return (
                   <section key={subCode} className="card">
-                    <h3 style={{ margin: '0 0 6px' }}>
-                      {subMeta.icon} {subMeta.name}
-                    </h3>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
+                      <h3 style={{ margin: 0 }}>
+                        {subMeta.icon} {subMeta.name}
+                      </h3>
+                      {officialGuides[subCode] ? (
+                        <a
+                          href={officialGuides[subCode]}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn--outline btn--sm"
+                        >
+                          <ExternalLink size={13} aria-hidden="true" />
+                          官方學習指引 PDF
+                        </a>
+                      ) : null}
+                    </div>
                     <p style={{ margin: '0 0 14px', fontSize: '0.88rem', color: 'var(--text-muted)' }}>
                       {subMeta.description}
                     </p>
@@ -256,6 +271,17 @@ export function StudyGuideView({
                     </p>
                   </div>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {officialGuides[activeGuide.subject] ? (
+                      <a
+                        href={officialGuides[activeGuide.subject]}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn--outline btn--sm"
+                      >
+                        <ExternalLink size={14} aria-hidden="true" />
+                        下載 {SUBJECTS[activeGuide.subject].shortName} 官方指引 PDF
+                      </a>
+                    ) : null}
                     <button
                       type="button"
                       className="btn btn--primary btn--sm"

@@ -32,13 +32,6 @@ export default defineConfig({
             return 'icons-vendor';
           }
           if (
-            norm.includes('/src/data/l21Questions') ||
-            norm.includes('/src/data/l22Questions') ||
-            norm.includes('/src/data/l23Questions')
-          ) {
-            return 'data-questions';
-          }
-          if (
             norm.includes('/src/data/studyGuide') ||
             norm.includes('/src/data/flashcards') ||
             norm.includes('/src/data/quests')

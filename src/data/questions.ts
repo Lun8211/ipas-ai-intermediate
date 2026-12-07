@@ -1,17 +1,20 @@
 import type { Question, SubjectCode, UnitCode } from '../types/ipas';
-import { L21_QUESTIONS } from './l21Questions';
-import { L22_QUESTIONS } from './l22Questions';
-import { L23_QUESTIONS } from './l23Questions';
 
-export const ALL_QUESTIONS: Question[] = [
-  ...L21_QUESTIONS,
-  ...L22_QUESTIONS,
-  ...L23_QUESTIONS
-];
+let runtimeQuestions: Question[] = [];
+let questionById: Record<string, Question> = {};
 
-export const QUESTION_BY_ID: Record<string, Question> = Object.fromEntries(
-  ALL_QUESTIONS.map((q) => [q.id, q])
-);
+export function setRuntimeQuestions(questions: Question[]): void {
+  runtimeQuestions = [...questions];
+  questionById = Object.fromEntries(runtimeQuestions.map((q) => [q.id, q]));
+}
+
+export function getAllQuestions(): Question[] {
+  return runtimeQuestions;
+}
+
+export function getQuestionById(id: string): Question | undefined {
+  return questionById[id];
+}
 
 export function shuffleItems<T>(items: T[]): T[] {
   const arr = [...items];
@@ -23,15 +26,39 @@ export function shuffleItems<T>(items: T[]): T[] {
 }
 
 export function getQuestionsBySubject(subject: SubjectCode): Question[] {
-  return ALL_QUESTIONS.filter((q) => q.subject === subject);
+  return runtimeQuestions.filter((q) => q.subject === subject);
 }
 
 export function getQuestionsByUnit(unit: UnitCode): Question[] {
-  return ALL_QUESTIONS.filter((q) => q.unit === unit);
+  return runtimeQuestions.filter((q) => q.unit === unit);
+}
+
+export function getQuestionsByRoundAndSubject(round: string, subject: SubjectCode): Question[] {
+  return runtimeQuestions.filter((q) => q.round === round && q.subject === subject);
+}
+
+export function getAvailableRounds(): string[] {
+  const counts = new Set<string>();
+  for (const q of runtimeQuestions) {
+    if (q.round) counts.add(q.round);
+  }
+  return Array.from(counts).sort((a, b) => {
+    if (a === '學習指引') return 1;
+    if (b === '學習指引') return -1;
+    return b.localeCompare(a, 'zh-Hant');
+  });
 }
 
 export function getCodeQuestions(subjects?: SubjectCode[]): Question[] {
-  return ALL_QUESTIONS.filter(
-    (q) => q.questionType === 'code' && (!subjects || subjects.includes(q.subject))
+  return runtimeQuestions.filter(
+    (q) =>
+      (q.questionType === 'code' || q.questionType === 'image') &&
+      (!subjects || subjects.includes(q.subject))
+  );
+}
+
+export function getImageQuestions(subjects?: SubjectCode[]): Question[] {
+  return runtimeQuestions.filter(
+    (q) => Boolean(q.imageUrl) && (!subjects || subjects.includes(q.subject))
   );
 }

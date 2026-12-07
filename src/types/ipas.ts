@@ -15,8 +15,8 @@ export type UnitCode =
   | 'L233'
   | 'L234';
 
-export type QuestionType = 'scenario' | 'code' | 'calculation' | 'concept' | 'governance';
-export type QuestionSource = 'official-style' | 'extended';
+export type QuestionType = 'scenario' | 'code' | 'calculation' | 'concept' | 'governance' | 'image';
+export type QuestionSource = 'past-exam' | 'study-guide';
 export type DifficultyLevel = 'basic' | 'intermediate' | 'hard';
 
 export interface Question {
@@ -25,14 +25,55 @@ export interface Question {
   unit: UnitCode;
   indicator: string;
   source: QuestionSource;
+  round: string;
+  chapter: string;
+  topic: string;
   questionType: QuestionType;
   difficulty: DifficultyLevel;
   stem: string;
   codeSnippet?: string;
+  imageUrl?: string;
   options: [string, string, string, string];
   answerIndex: 0 | 1 | 2 | 3;
   explanation: string;
-  keyTakeaway: string;
+  keyTakeaway?: string;
+}
+
+export interface ConceptCard {
+  id: string;
+  level: string;
+  subject: SubjectCode;
+  subjectLabel: string;
+  chapter: string;
+  title: string;
+  body: string;
+}
+
+export interface ExamDatesData {
+  note: string;
+  pass: string;
+  brochure: string;
+  exams: {
+    初級: string[];
+    中級: string[];
+  };
+  after: Record<string, { score: string; cert: string }>;
+}
+
+export interface RemoteBankMeta {
+  title: string;
+  note: string;
+  defaultTimeLimitMin: number;
+  guides: Partial<Record<SubjectCode, string>>;
+}
+
+export interface RemoteBankData {
+  meta: RemoteBankMeta;
+  questions: Question[];
+  concepts: ConceptCard[];
+  examDates: ExamDatesData | null;
+  fetchedAt: string;
+  fromCache: boolean;
 }
 
 export interface GuideTable {

@@ -992,3 +992,67 @@
     padding: 18px 16px;
   }
 }
+
+/* Remote Question Images, Daily Concept Card & Exam Dates */
+.question-figure {
+  margin: 0 0 16px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  text-align: center;
+}
+
+.question-figure-img {
+  display: block;
+  margin: 0 auto;
+  width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  background: #ffffff;
+  padding: 8px;
+  border-radius: 10px;
+  cursor: zoom-in;
+}
+
+.question-figure-caption {
+  margin-top: 6px;
+  display: flex;
+  justify-content: center;
+}
+
+.question-figure-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 18px 12px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.concept-card {
+  border-left: 4px solid var(--brand-accent);
+  background: var(--bg-subtle);
+  padding: 14px 16px;
+  border-radius: 12px;
+}
+
+.exam-date-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.exam-date-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+}

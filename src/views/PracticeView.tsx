@@ -10,8 +10,9 @@ import {
   Save,
   XCircle
 } from 'lucide-react';
+import { QuestionImage } from '../components/QuestionImage';
 import { QuestionPalette } from '../components/QuestionPalette';
-import { QUESTION_BY_ID } from '../data/questions';
+import { getQuestionById } from '../data/questions';
 import { getStudyGuideByUnit } from '../data/studyGuide';
 import type { ActivePracticeSession, UserProgress } from '../types/ipas';
 import { CodeSnippet } from '../utils/pythonHighlight';
@@ -33,7 +34,8 @@ const TYPE_LABEL: Record<string, string> = {
   code: '🐍 Python 程式閱讀',
   calculation: '計算推導題',
   concept: '核心觀念題',
-  governance: '治理法規題'
+  governance: '治理法規題',
+  image: '🖼️ 附圖判讀題'
 };
 
 export function PracticeView({
@@ -50,13 +52,13 @@ export function PracticeView({
   const [finished, setFinished] = useState(false);
 
   const validIds = useMemo(
-    () => session.questionIds.filter((id) => Boolean(QUESTION_BY_ID[id])),
+    () => session.questionIds.filter((id) => Boolean(getQuestionById(id))),
     [session.questionIds]
   );
 
   const safeIndex = Math.min(Math.max(0, session.currentIndex), Math.max(0, validIds.length - 1));
   const currentId = validIds[safeIndex];
-  const question = currentId ? QUESTION_BY_ID[currentId] : undefined;
+  const question = currentId ? getQuestionById(currentId) : undefined;
 
   const chosen = question ? session.answers[question.id] : undefined;
   const isAnswered = chosen !== undefined;
@@ -65,7 +67,7 @@ export function PracticeView({
   const answerKey = useMemo(() => {
     const map: Record<string, number> = {};
     for (const id of validIds) {
-      const q = QUESTION_BY_ID[id];
+      const q = getQuestionById(id);
       if (q) map[id] = q.answerIndex;
     }
     return map;
@@ -79,7 +81,7 @@ export function PracticeView({
       const ans = session.answers[id];
       if (ans !== undefined) {
         answered += 1;
-        if (ans === QUESTION_BY_ID[id]?.answerIndex) {
+        if (ans === getQuestionById(id)?.answerIndex) {
           correct += 1;
         } else {
           wrongIds.push(id);
@@ -340,11 +342,15 @@ export function PracticeView({
             <span className="badge badge--neutral">
               {question.subject} · {question.unit} ({question.indicator})
             </span>
-            <span className={`badge ${question.questionType === 'code' ? 'badge--info' : 'badge--neutral'}`}>
+            {question.round ? (
+              <span className="badge badge--neutral">{question.round}</span>
+            ) : null}
+            <span className={`badge ${question.questionType === 'code' || question.questionType === 'image' ? 'badge--info' : 'badge--neutral'}`}>
               {TYPE_LABEL[question.questionType] ?? question.questionType}
             </span>
+            {question.imageUrl ? <span className="badge badge--info">🖼️ 附圖題</span> : null}
             <span className="badge badge--neutral">
-              {question.source === 'official-style' ? '高頻題型' : '擴充實戰'}
+              {question.source === 'past-exam' ? '官方歷屆試題' : '官方學習指引'}
             </span>
           </div>
 
@@ -360,6 +366,10 @@ export function PracticeView({
         </div>
 
         <div className="quiz-stem">{question.stem}</div>
+
+        {question.imageUrl ? (
+          <QuestionImage src={question.imageUrl} alt={`${question.id} 題目附圖`} />
+        ) : null}
 
         {question.codeSnippet ? <CodeSnippet code={question.codeSnippet} /> : null}
 
@@ -416,9 +426,15 @@ export function PracticeView({
             <p style={{ margin: '0 0 8px', fontSize: '0.93rem', lineHeight: 1.65 }}>
               {question.explanation}
             </p>
-            <div className="badge badge--brand" style={{ whiteSpace: 'normal', textAlign: 'left', padding: '6px 10px' }}>
-              💡 考點速記：{question.keyTakeaway}
-            </div>
+            {question.keyTakeaway ? (
+              <div className="badge badge--brand" style={{ whiteSpace: 'normal', textAlign: 'left', padding: '6px 10px' }}>
+                💡 考點速記：{question.keyTakeaway}
+              </div>
+            ) : question.topic ? (
+              <div className="badge badge--brand" style={{ whiteSpace: 'normal', textAlign: 'left', padding: '6px 10px' }}>
+                📌 主題分類：{question.chapter ? `${question.chapter} · ` : ''}{question.topic}
+              </div>
+            ) : null}
           </div>
         ) : null}
 

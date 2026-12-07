@@ -1,25 +1,42 @@
+import { useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Bookmark,
   BookOpen,
+  Calendar,
   Code2,
+  ExternalLink,
   Flame,
   FlaskConical,
   Gamepad2,
   Play,
+  RefreshCw,
   ShieldAlert,
+  Shuffle,
   Sparkles,
   Target,
   TrendingUp
 } from 'lucide-react';
 import { EXAM_RULES, getTrackSubjects, SUBJECTS, TRACKS, UNITS } from '../data/curriculum';
-import { ALL_QUESTIONS, getCodeQuestions, getQuestionsBySubject, getQuestionsByUnit } from '../data/questions';
+import {
+  getAllQuestions,
+  getAvailableRounds,
+  getCodeQuestions,
+  getImageQuestions,
+  getQuestionsBySubject,
+  getQuestionsByUnit
+} from '../data/questions';
 import { QUEST_STAGES } from '../data/quests';
-import type { AppView, TrackId, UnitCode, UserProgress } from '../types/ipas';
+import type { AppView, RemoteBankData, TrackId, UnitCode, UserProgress } from '../types/ipas';
 import { computeOverallReadiness, computeUnitReadiness, getQuestTitle, getWeakQuestionIds } from '../utils/scoring';
 
 interface DashboardViewProps {
   progress: UserProgress;
+  remoteBank: RemoteBankData | null;
+  refreshingBank: boolean;
+  onRefreshBank: () => void;
+  onSelectExamDate: (examDate: string) => void;
   onChangeTrack: (track: TrackId) => void;
   onNavigate: (view: AppView) => void;
   onStartPractice: (config: { title: string; filterLabel: string; questionIds: string[] }) => void;
@@ -30,6 +47,10 @@ interface DashboardViewProps {
 
 export function DashboardView({
   progress,
+  remoteBank,
+  refreshingBank,
+  onRefreshBank,
+  onSelectExamDate,
   onChangeTrack,
   onNavigate,
   onStartPractice,
@@ -37,6 +58,14 @@ export function DashboardView({
   onOpenGuideUnit,
   onOpenLab
 }: DashboardViewProps) {
+  const [conceptOffset, setConceptOffset] = useState(0);
+
+  const allQuestions = getAllQuestions();
+  const allImageQuestions = getImageQuestions();
+  const rounds = getAvailableRounds();
+  const concepts = remoteBank?.concepts ?? [];
+  const examDates = remoteBank?.examDates ?? null;
+
   const readiness = computeOverallReadiness(progress);
   const activeSubjects = getTrackSubjects(progress.selectedTrack);
   const weakIds = getWeakQuestionIds(progress, progress.selectedTrack);
@@ -44,13 +73,26 @@ export function DashboardView({
   const allCodeQuestions = getCodeQuestions();
   const trackMeta = TRACKS.find((t) => t.id === progress.selectedTrack) ?? TRACKS[1];
 
+  // Pick effective exam date for countdown: user's chosen date, else next upcoming 中級 official exam date
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const midExamDates = examDates?.exams['中級'] ?? [];
+  const upcomingMidDate = midExamDates.find((d) => d >= todayIso) ?? '';
+  const effectiveTargetDate = progress.targetExamDate || upcomingMidDate;
+
   const daysUntilExam = (() => {
-    if (!progress.targetExamDate) return null;
-    const target = new Date(progress.targetExamDate + 'T00:00:00');
+    if (!effectiveTargetDate) return null;
+    const target = new Date(effectiveTargetDate + 'T00:00:00');
     const now = new Date();
-    const diff = Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    return diff;
+    return Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
   })();
+
+  const dayOfYear = Math.floor(
+    (Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000
+  );
+  const activeConcept =
+    concepts.length > 0
+      ? concepts[((dayOfYear + conceptOffset) % concepts.length + concepts.length) % concepts.length]
+      : null;
 
   const formalAttempts = progress.examAttempts.filter((a) => a.mode === 'formal').length;
   const questCleared = readiness.pillars.quests.clearedCount;
@@ -59,12 +101,12 @@ export function DashboardView({
   const questMaxStars = readiness.pillars.quests.maxStars;
   const xpPct = Math.min(100, Math.round((progress.questTotalXp / 1500) * 100));
 
-  const officialStyleIds = ALL_QUESTIONS.filter(
-    (q) => activeSubjects.includes(q.subject) && q.source === 'official-style'
-  ).map((q) => q.id);
-  const extendedIds = ALL_QUESTIONS.filter(
-    (q) => activeSubjects.includes(q.subject) && q.source === 'extended'
-  ).map((q) => q.id);
+  const pastExamIds = allQuestions
+    .filter((q) => activeSubjects.includes(q.subject) && q.source === 'past-exam')
+    .map((q) => q.id);
+  const studyGuideIds = allQuestions
+    .filter((q) => activeSubjects.includes(q.subject) && q.source === 'study-guide')
+    .map((q) => q.id);
 
   // Order subjects so active track appears first
   const orderedSubjectCodes = [
@@ -82,8 +124,12 @@ export function DashboardView({
             <span className="badge badge--warning">每科獨立 ≥ 70 分及格（無平均制）</span>
             <span className="badge badge--info">單科及格保留 {EXAM_RULES.singleSubjectRetentionYears} 年</span>
             {daysUntilExam !== null ? (
-              <span className="badge badge--success">
-                {daysUntilExam > 0 ? `距離目標考期尚餘 ${daysUntilExam} 天` : '目標考期已到，全力衝刺！'}
+              <span className={`badge ${daysUntilExam >= 0 ? 'badge--success' : 'badge--neutral'}`}>
+                {daysUntilExam > 0
+                  ? `距離目標考期 (${effectiveTargetDate}) 尚餘 ${daysUntilExam} 天`
+                  : daysUntilExam === 0
+                    ? '今日考期，祝金榜題名！'
+                    : `已選擇考期：${effectiveTargetDate}`}
               </span>
             ) : null}
           </div>
@@ -134,6 +180,42 @@ export function DashboardView({
         </div>
       </section>
 
+      {/* Live Public JSON Bank Status Strip */}
+      <section
+        className="card"
+        style={{
+          marginBottom: '18px',
+          padding: '12px 16px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+          flexWrap: 'wrap'
+        }}
+        aria-label="公開題庫即時同步狀態"
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '0.88rem' }}>
+          <span className={`badge ${remoteBank?.fromCache ? 'badge--warning' : 'badge--success'}`}>
+            {remoteBank?.fromCache ? '⚠️ 離線快取題庫' : '🟢 即時公開 JSON 題庫'}
+          </span>
+          <strong>
+            已載入 {allQuestions.length} 道官方中級題（{rounds.filter((r) => r !== '學習指引').join('、') || '官方公開梯次'}＋學習指引）
+          </strong>
+          <span style={{ color: 'var(--text-muted)' }}>
+            · 🖼️ {allImageQuestions.length} 題附圖 · 💡 {concepts.length} 張觀念卡 · 來源：yazelin.github.io/ipas-ai-quiz
+          </span>
+        </div>
+        <button
+          type="button"
+          className="btn btn--outline btn--sm"
+          disabled={refreshingBank}
+          onClick={onRefreshBank}
+        >
+          <RefreshCw size={14} aria-hidden="true" />
+          {refreshingBank ? '重新抓取中...' : '重新抓取最新題庫'}
+        </button>
+      </section>
+
       {/* Conditional Resume Session Banner */}
       {progress.activePracticeSession ? (
         <section
@@ -169,7 +251,134 @@ export function DashboardView({
         </section>
       ) : null}
 
-      {/* 4 Vibrant Hero Banners (Inspired by ipasai01.imi.tw) */}
+      {/* Daily Concept Card & Official 中級 Exam Dates */}
+      {(activeConcept || examDates) ? (
+        <section className="lab-grid-2" style={{ marginBottom: '20px' }} aria-label="每日觀念卡與官方考期">
+          {activeConcept ? (
+            <article className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '12px' }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                  <h2 style={{ margin: 0, fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Sparkles size={18} color="var(--brand-accent)" aria-hidden="true" />
+                    每日觀念卡（官方中級精選 {concepts.length} 張）
+                  </h2>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <span className="badge badge--brand">{activeConcept.subject}</span>
+                    {activeConcept.chapter ? (
+                      <span className="badge badge--neutral">{activeConcept.chapter}</span>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="concept-card">
+                  <strong style={{ display: 'block', fontSize: '1.02rem', marginBottom: '6px', color: 'var(--brand-accent)' }}>
+                    {activeConcept.title}
+                  </strong>
+                  <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.68, whiteSpace: 'pre-line' }}>
+                    {activeConcept.body}
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    className="btn btn--outline btn--sm"
+                    onClick={() => setConceptOffset((o) => o - 1)}
+                    aria-label="上一張觀念卡"
+                  >
+                    <ArrowLeft size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--outline btn--sm"
+                    onClick={() =>
+                      setConceptOffset((o) => o + 1 + Math.floor(Math.random() * Math.max(1, concepts.length - 1)))
+                    }
+                  >
+                    <Shuffle size={13} aria-hidden="true" />
+                    換一張
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--outline btn--sm"
+                    onClick={() => setConceptOffset((o) => o + 1)}
+                    aria-label="下一張觀念卡"
+                  >
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => onNavigate('flashcards')}
+                >
+                  瀏覽全部觀念卡 ({concepts.length}) →
+                </button>
+              </div>
+            </article>
+          ) : null}
+
+          {examDates ? (
+            <article className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '12px' }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                  <h2 style={{ margin: 0, fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Calendar size={18} color="var(--brand-accent)" aria-hidden="true" />
+                    官方中級考試日期與成績日程
+                  </h2>
+                  {examDates.brochure ? (
+                    <a
+                      href={examDates.brochure}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn--outline btn--sm"
+                    >
+                      <ExternalLink size={13} aria-hidden="true" />
+                      官方簡章 PDF
+                    </a>
+                  ) : null}
+                </div>
+
+                <div className="exam-date-list" style={{ marginBottom: '10px' }}>
+                  {examDates.exams['中級'].map((d) => {
+                    const after = examDates.after[d];
+                    const isSelected = progress.targetExamDate === d;
+                    return (
+                      <div key={d} className="exam-date-row">
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <strong>{d}（中級測驗）</strong>
+                            {isSelected ? <span className="badge badge--success">目前目標</span> : null}
+                          </div>
+                          {after ? (
+                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                              公告成績：{after.score} · 寄發證書：{after.cert}
+                            </div>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          className={`btn btn--sm ${isSelected ? 'btn--primary' : 'btn--outline'}`}
+                          onClick={() => onSelectExamDate(d)}
+                        >
+                          {isSelected ? '已設為目標' : '設為目標考期'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                📌 {examDates.pass}
+              </p>
+            </article>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* 4 Vibrant Hero Banners */}
       <section className="hero-stack" aria-label="核心備考特訓專區">
         {/* 1. 正式模擬考區 */}
         <article className="hero-banner hero-banner--formal">
@@ -179,7 +388,7 @@ export function DashboardView({
               正式體驗考區與模擬測驗
             </h2>
             <p>
-              比照經濟部 iPAS 中級 CBT 規格：每科 50 題單選、90 分鐘限時、70 分獨立及格線＋單科保留 3 年判定，交卷即產出各單元弱點解析。
+              比照經濟部 iPAS 中級 CBT 規格：每科 50 題單選、90 分鐘限時、70 分獨立及格線＋單科保留 3 年判定，支援依官方真實梯次出卷。
             </p>
           </div>
           <div className="hero-inner-panel">
@@ -198,24 +407,24 @@ export function DashboardView({
           </div>
         </article>
 
-        {/* 2. Python 程式閱讀特訓 */}
+        {/* 2. Python 程式閱讀與附圖題特訓 */}
         <article className="hero-banner hero-banner--python">
           <div className="hero-banner-top">
             <h2>
               <Code2 size={22} aria-hidden="true" />
-              Python 程式碼閱讀特訓（L22 Pandas/PySpark · L23 Scikit-learn/Keras）
+              Python 程式碼與附圖題特訓（L22 / L23 實戰）
             </h2>
             <p>
-              中級選考約 20%–25% 為程式碼邏輯與執行結果判讀題！不須手寫程式，重點鎖定 `loc/iloc`、`groupby`、`Pipeline` 防資料洩漏與混淆矩陣。
+              匯整公開題庫中的程式追蹤、偽代碼與模型架構／曲線圖表附圖題（支援點擊圖片放大檢視），鎖定高鑑別度實作題型。
             </p>
           </div>
           <div className="hero-inner-panel">
             <div>
               <strong>
-                目前組別共有 {codeQuestions.length > 0 ? codeQuestions.length : allCodeQuestions.length} 題精選程式判讀題（全站共 {allCodeQuestions.length} 題）
+                目前組別共有 {codeQuestions.length > 0 ? codeQuestions.length : allCodeQuestions.length} 題程式／附圖題（全站共 {allCodeQuestions.length} 題，含 {allImageQuestions.length} 題原圖）
               </strong>
               <div style={{ fontSize: '0.86rem', opacity: 0.9 }}>
-                內建深色語法高亮與逐行陷阱拆解，考前必刷高投資報酬題型
+                直接串接官方附圖題原圖（.webp），作答與檢討均可放大檢視細節
               </div>
             </div>
             <button
@@ -223,16 +432,16 @@ export function DashboardView({
               className="btn btn--white"
               onClick={() =>
                 onStartPractice({
-                  title: 'Python 程式碼閱讀特訓',
+                  title: '程式與附圖題特訓',
                   filterLabel:
                     codeQuestions.length > 0
-                      ? `${trackMeta.name} 程式判讀題`
-                      : 'L22 & L23 全站程式判讀題',
+                      ? `${trackMeta.name} 程式／附圖題`
+                      : '全站程式與附圖題',
                   questionIds: (codeQuestions.length > 0 ? codeQuestions : allCodeQuestions).map((q) => q.id)
                 })
               }
             >
-              立即刷程式題
+              立即刷程式／附圖題
               <ArrowRight size={16} aria-hidden="true" />
             </button>
           </div>
@@ -310,49 +519,51 @@ export function DashboardView({
           <div>
             <h3>
               <Flame size={18} color="var(--brand-accent)" aria-hidden="true" />
-              歷屆高頻題型練習
+              歷屆官方公告試題
             </h3>
             <p>
-              依據經濟部 114–115 年中級公告試題與考後高頻主題編製（{officialStyleIds.length} 題），熟悉情境與實務語氣。
+              收錄 114 年第二次、115 年第一次官方公告真實中級試題（{pastExamIds.length} 題），逐字保留題幹、正解與完整選項解析。
             </p>
           </div>
           <button
             type="button"
             className="btn btn--primary btn--sm"
+            disabled={pastExamIds.length === 0}
             onClick={() =>
               onStartPractice({
-                title: '歷屆高頻題型練習',
-                filterLabel: `${trackMeta.name} · 高頻代表題`,
-                questionIds: officialStyleIds
+                title: '歷屆官方公告試題練習',
+                filterLabel: `${trackMeta.name} · 官方真實考古題`,
+                questionIds: pastExamIds
               })
             }
           >
-            開始刷題 ({officialStyleIds.length} 題)
+            開始刷題 ({pastExamIds.length} 題)
           </button>
         </article>
 
         <article className="mode-card">
           <div>
             <h3>
-              <Sparkles size={18} color="var(--info)" aria-hidden="true" />
-              官方指引擴充特訓
+              <BookOpen size={18} color="var(--info)" aria-hidden="true" />
+              官方學習指引題庫
             </h3>
             <p>
-              針對數發部、金管會、EU AI Act、MLOps 與進階程式語法設計擴充實戰題（{extendedIds.length} 題）。
+              依據經濟部官方《iPAS 中級學習指引》公開題庫整理（{studyGuideIds.length} 題），涵蓋各章節核心觀念與情境題。
             </p>
           </div>
           <button
             type="button"
             className="btn btn--outline btn--sm"
+            disabled={studyGuideIds.length === 0}
             onClick={() =>
               onStartPractice({
-                title: '官方指引擴充特訓',
-                filterLabel: `${trackMeta.name} · 進階擴充題`,
-                questionIds: extendedIds
+                title: '官方學習指引題庫練習',
+                filterLabel: `${trackMeta.name} · 官方學習指引`,
+                questionIds: studyGuideIds
               })
             }
           >
-            開始刷題 ({extendedIds.length} 題)
+            開始刷題 ({studyGuideIds.length} 題)
           </button>
         </article>
 
@@ -434,6 +645,7 @@ export function DashboardView({
               <button
                 type="button"
                 className="btn btn--primary btn--sm"
+                disabled={subQuestions.length === 0}
                 onClick={() =>
                   onStartPractice({
                     title: `${subMeta.shortName} 全單元綜合練習`,
@@ -451,6 +663,7 @@ export function DashboardView({
                 const metric = computeUnitReadiness(progress, u.code);
                 const unitQs = getQuestionsByUnit(u.code);
                 const codeCount = unitQs.filter((q) => q.questionType === 'code').length;
+                const imgCount = unitQs.filter((q) => Boolean(q.imageUrl)).length;
 
                 return (
                   <article
@@ -474,7 +687,10 @@ export function DashboardView({
                       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
                         <span className="badge badge--neutral">共 {unitQs.length} 題</span>
                         {codeCount > 0 ? (
-                          <span className="badge badge--info">🐍 含 {codeCount} 題程式</span>
+                          <span className="badge badge--info">🐍 {codeCount} 題程式</span>
+                        ) : null}
+                        {imgCount > 0 ? (
+                          <span className="badge badge--info">🖼️ {imgCount} 題附圖</span>
                         ) : null}
                         <span className="badge badge--neutral">
                           已做 {metric.answeredUnique}/{unitQs.length}
@@ -488,29 +704,30 @@ export function DashboardView({
                       </div>
                     </div>
 
-                    <div className="unit-card-actions">
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         className="btn btn--primary btn--sm"
                         style={{ flex: 1 }}
+                        disabled={unitQs.length === 0}
                         onClick={() =>
                           onStartPractice({
                             title: u.title,
-                            filterLabel: `${subMeta.code} 單元特訓`,
+                            filterLabel: `${subMeta.shortName} 單元練習`,
                             questionIds: unitQs.map((q) => q.id)
                           })
                         }
                       >
-                        <Play size={14} aria-hidden="true" />
-                        練習 ({unitQs.length} 題)
+                        <Play size={13} aria-hidden="true" />
+                        開始刷題
                       </button>
                       <button
                         type="button"
                         className="btn btn--outline btn--sm"
                         onClick={() => onOpenGuideUnit(u.code)}
                       >
-                        <BookOpen size={14} aria-hidden="true" />
-                        指南
+                        <BookOpen size={13} aria-hidden="true" />
+                        讀指南
                       </button>
                     </div>
                   </article>

@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, HelpCircle, List, RotateCw, Smile, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowRight, HelpCircle, List, RotateCw, Smile, Sparkles, Zap } from 'lucide-react';
 import { SUBJECTS } from '../data/curriculum';
 import { FLASHCARDS } from '../data/flashcards';
 import { shuffleItems } from '../data/questions';
-import type { SubjectCode, UnitCode, UserProgress } from '../types/ipas';
+import type { ConceptCard, SubjectCode, UnitCode, UserProgress } from '../types/ipas';
 
 interface FlashcardViewProps {
   progress: UserProgress;
+  concepts?: ConceptCard[];
   onRateCard: (cardId: string, status: 'mastered' | 'weak') => void;
 }
 
-type FlashMode = 'flip' | 'quiz' | 'list';
+type FlashMode = 'flip' | 'quiz' | 'list' | 'daily';
 
-export function FlashcardView({ progress, onRateCard }: FlashcardViewProps) {
+export function FlashcardView({ progress, concepts = [], onRateCard }: FlashcardViewProps) {
   const [mode, setMode] = useState<FlashMode>('flip');
   const [subjectFilter, setSubjectFilter] = useState<'ALL' | SubjectCode>('ALL');
   const [unitFilter, setUnitFilter] = useState<'ALL' | UnitCode>('ALL');
@@ -39,6 +40,18 @@ export function FlashcardView({ progress, onRateCard }: FlashcardViewProps) {
       return true;
     });
   }, [subjectFilter, unitFilter, onlyWeak, searchTerm, progress.flashcardStatus]);
+
+  const filteredConcepts = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return concepts.filter((c) => {
+      if (subjectFilter !== 'ALL' && c.subject !== subjectFilter) return false;
+      if (q) {
+        const hay = `${c.title} ${c.chapter} ${c.subjectLabel} ${c.body}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [concepts, subjectFilter, searchTerm]);
 
   useEffect(() => {
     setCardIndex(0);
@@ -134,6 +147,16 @@ export function FlashcardView({ progress, onRateCard }: FlashcardViewProps) {
               <List size={14} aria-hidden="true" style={{ marginRight: 5, verticalAlign: '-2px' }} />
               全部名詞清單 ({FLASHCARDS.length})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'daily'}
+              className={`segmented-btn ${mode === 'daily' ? 'segmented-btn--active' : ''}`}
+              onClick={() => setMode('daily')}
+            >
+              <Sparkles size={14} aria-hidden="true" style={{ marginRight: 5, verticalAlign: '-2px' }} />
+              每日觀念卡 ({concepts.length})
+            </button>
           </div>
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -157,40 +180,44 @@ export function FlashcardView({ progress, onRateCard }: FlashcardViewProps) {
               background: 'var(--bg-subtle)'
             }}
           >
-            <option value="ALL">全部科目 ({FLASHCARDS.length} 張)</option>
+            <option value="ALL">全部科目</option>
             <option value="L21">{SUBJECTS.L21.shortName}</option>
             <option value="L22">{SUBJECTS.L22.shortName}</option>
             <option value="L23">{SUBJECTS.L23.shortName}</option>
           </select>
 
-          <select
-            aria-label="依單元篩選閃卡"
-            value={unitFilter}
-            onChange={(e) => setUnitFilter(e.target.value as 'ALL' | UnitCode)}
-            style={{
-              padding: '8px 10px',
-              borderRadius: '8px',
-              border: '1px solid var(--border-strong)',
-              background: 'var(--bg-subtle)'
-            }}
-          >
-            <option value="ALL">全部單元</option>
-            {availableUnits.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
+          {mode !== 'daily' ? (
+            <>
+              <select
+                aria-label="依單元篩選閃卡"
+                value={unitFilter}
+                onChange={(e) => setUnitFilter(e.target.value as 'ALL' | UnitCode)}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-strong)',
+                  background: 'var(--bg-subtle)'
+                }}
+              >
+                <option value="ALL">全部單元</option>
+                {availableUnits.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
 
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.88rem', cursor: 'pointer' }}>
-            <input type="checkbox" checked={onlyWeak} onChange={(e) => setOnlyWeak(e.target.checked)} />
-            <span>只複習「待加強」卡片</span>
-          </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.88rem', cursor: 'pointer' }}>
+                <input type="checkbox" checked={onlyWeak} onChange={(e) => setOnlyWeak(e.target.checked)} />
+                <span>只複習「待加強」卡片</span>
+              </label>
+            </>
+          ) : null}
 
-          {mode === 'list' ? (
+          {mode === 'list' || mode === 'daily' ? (
             <input
               type="search"
-              placeholder="搜尋中/英文名詞或考點..."
+              placeholder={mode === 'daily' ? '搜尋公開觀念卡標題、章節或內容...' : '搜尋中/英文名詞或考點...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               style={{
@@ -206,7 +233,30 @@ export function FlashcardView({ progress, onRateCard }: FlashcardViewProps) {
         </div>
       </section>
 
-      {filteredCards.length === 0 ? (
+      {mode === 'daily' ? (
+        filteredConcepts.length === 0 ? (
+          <div className="card" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+            {concepts.length === 0 ? '目前未載入公開觀念卡，請回首頁重新整理題庫。' : '目前篩選條件下沒有符合的觀念卡。'}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {filteredConcepts.map((c) => (
+              <article key={c.id} className="card concept-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
+                  <strong style={{ fontSize: '1.05rem', color: 'var(--brand-accent)' }}>{c.title}</strong>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <span className="badge badge--brand">{c.subject}</span>
+                    {c.chapter ? <span className="badge badge--neutral">{c.chapter}</span> : null}
+                  </div>
+                </div>
+                <p style={{ margin: 0, fontSize: '0.93rem', lineHeight: 1.7, whiteSpace: 'pre-line' }}>
+                  {c.body}
+                </p>
+              </article>
+            ))}
+          </div>
+        )
+      ) : filteredCards.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: '32px' }}>
           <p style={{ color: 'var(--text-muted)' }}>目前篩選條件下沒有符合的閃卡，請放寬條件後再試。</p>
           {onlyWeak ? (

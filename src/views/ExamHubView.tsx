@@ -1,13 +1,20 @@
 import { useState } from 'react';
-import { Award, CheckCircle2, Clock, FileCheck2, Play, ShieldAlert } from 'lucide-react';
+import { Award, Calendar, CheckCircle2, Clock, FileCheck2, Play, ShieldAlert } from 'lucide-react';
 import { ModalDialog } from '../components/ModalDialog';
 import { EXAM_RULES, SUBJECTS } from '../data/curriculum';
-import { ALL_QUESTIONS, getQuestionsBySubject, shuffleItems } from '../data/questions';
-import type { ExamAttempt, SubjectCode, UserProgress } from '../types/ipas';
+import {
+  getAllQuestions,
+  getAvailableRounds,
+  getQuestionsByRoundAndSubject,
+  getQuestionsBySubject,
+  shuffleItems
+} from '../data/questions';
+import type { ExamAttempt, ExamDatesData, SubjectCode, UserProgress } from '../types/ipas';
 import { evaluateIntermediateCertification } from '../utils/scoring';
 
 interface ExamHubViewProps {
   progress: UserProgress;
+  examDates?: ExamDatesData | null;
   onStartExam: (config: {
     mode: 'formal' | 'mock';
     packId?: string;
@@ -30,8 +37,11 @@ interface PendingExamStart {
   enforceFullscreen: boolean;
 }
 
-export function ExamHubView({ progress, onStartExam, onOpenReview }: ExamHubViewProps) {
+export function ExamHubView({ progress, examDates = null, onStartExam, onOpenReview }: ExamHubViewProps) {
+  const allQuestions = getAllQuestions();
+  const rounds = getAvailableRounds();
   const [mockSubject, setMockSubject] = useState<SubjectCode>('L21');
+  const [mockRound, setMockRound] = useState<string>('ALL');
   const [mockCount, setMockCount] = useState<10 | 20 | 50>(20);
   const [codeFocusOnly, setCodeFocusOnly] = useState(false);
   const [pendingExam, setPendingExam] = useState<PendingExamStart | null>(null);
@@ -63,20 +73,39 @@ export function ExamHubView({ progress, onStartExam, onOpenReview }: ExamHubView
   };
 
   const launchCustomMock = () => {
-    let pool = getQuestionsBySubject(mockSubject);
+    let pool =
+      mockRound === 'ALL'
+        ? getQuestionsBySubject(mockSubject)
+        : getQuestionsByRoundAndSubject(mockRound, mockSubject);
     if (codeFocusOnly && (mockSubject === 'L22' || mockSubject === 'L23')) {
-      pool = pool.filter((q) => q.questionType === 'code');
+      pool = pool.filter((q) => q.questionType === 'code' || Boolean(q.imageUrl));
     }
+    if (pool.length === 0) return;
     const actualCount = Math.min(mockCount, pool.length);
     const chosen = shuffleItems(pool).slice(0, actualCount);
     const scaledMinutes = Math.max(10, Math.round((actualCount / 50) * 90));
+    const roundPrefix = mockRound === 'ALL' ? '' : `${mockRound} · `;
     onStartExam({
       mode: 'mock',
-      title: `${SUBJECTS[mockSubject].shortName} ${actualCount} 題自訂模擬考`,
+      title: `${roundPrefix}${SUBJECTS[mockSubject].shortName} ${actualCount} 題自訂模擬考`,
       subject: mockSubject,
       questionIds: chosen.map((q) => q.id),
       durationMinutes: scaledMinutes,
       enforceFullscreen: false
+    });
+  };
+
+  const launchRoundPaper = (round: string, sub: SubjectCode) => {
+    const pool = getQuestionsByRoundAndSubject(round, sub);
+    if (pool.length === 0) return;
+    const scaledMinutes = Math.max(20, Math.round((pool.length / 50) * EXAM_RULES.durationMinutes));
+    setPendingExam({
+      mode: 'formal',
+      title: `${round} — ${SUBJECTS[sub].shortName} 官方原卷測驗`,
+      subject: sub,
+      questionIds: pool.map((q) => q.id),
+      durationMinutes: scaledMinutes,
+      enforceFullscreen: true
     });
   };
 
@@ -158,7 +187,9 @@ export function ExamHubView({ progress, onStartExam, onOpenReview }: ExamHubView
             </span>
             <h2 style={{ margin: '0 0 6px' }}>正式體驗考區 & 彈性模擬測驗</h2>
             <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.92rem' }}>
-              提醒您：<strong>中級考試與初級最大差異在於「無兩科平均 70 分制」</strong>，報考兩科必須<strong>各自獨立達 70 分</strong>才算取證；但單科 ≥ 70 分成績可申請保留 3 年。
+              {examDates?.pass
+                ? examDates.pass
+                : '提醒您：中級考試與初級最大差異在於「無兩科平均 70 分制」，報考兩科必須各自獨立達 70 分才算取證；但單科 ≥ 70 分成績可申請保留 3 年。'}
             </p>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -305,11 +336,53 @@ export function ExamHubView({ progress, onStartExam, onOpenReview }: ExamHubView
         </div>
       </section>
 
+      {/* Official Past Exam Rounds Direct Launch */}
+      {rounds.length > 0 ? (
+        <section className="card" style={{ marginBottom: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+            <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Calendar size={19} color="var(--brand-accent)" aria-hidden="true" />
+              歷屆官方公開試題原卷測驗（依梯次）
+            </h3>
+            <span className="badge badge--neutral">完整收錄公開 JSON 各梯次全科試題與附圖</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {rounds.map((r) => (
+              <div key={r} className="exam-date-row">
+                <div>
+                  <strong>{r}</strong>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    依該梯次公開公告全部試題順序出題，支援模擬場計時與切窗紀錄
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {(['L21', 'L22', 'L23'] as const).map((sub) => {
+                    const count = getQuestionsByRoundAndSubject(r, sub).length;
+                    if (count === 0) return null;
+                    return (
+                      <button
+                        key={sub}
+                        type="button"
+                        className="btn btn--outline btn--sm"
+                        onClick={() => launchRoundPaper(r, sub)}
+                      >
+                        <Play size={13} aria-hidden="true" />
+                        {sub} ({count} 題)
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {/* Flexible Quick Mock Exam Builder */}
       <section className="card" style={{ marginBottom: '20px' }}>
         <h3 style={{ margin: '0 0 8px' }}>⚡ 彈性隨選模擬測驗（無全螢幕限制 · 適合通勤快刷）</h3>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: '14px' }}>
-          自由設定應考科目與題數（10 / 20 / 50 題），作答過程中不顯示解析，交卷後統一計分並附逐題錯題檢討。
+          自由設定應考科目、梯次與題數（10 / 20 / 50 題），作答過程中不顯示解析，交卷後統一計分並附逐題錯題檢討。
         </p>
 
         <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -325,9 +398,30 @@ export function ExamHubView({ progress, onStartExam, onOpenReview }: ExamHubView
                 background: 'var(--bg-subtle)'
               }}
             >
-              <option value="L21">L21 人工智慧技術應用與規劃（共 {ALL_QUESTIONS.filter((q) => q.subject === 'L21').length} 題）</option>
-              <option value="L22">L22 大數據處理分析與應用（共 {ALL_QUESTIONS.filter((q) => q.subject === 'L22').length} 題）</option>
-              <option value="L23">L23 機器學習技術與應用（共 {ALL_QUESTIONS.filter((q) => q.subject === 'L23').length} 題）</option>
+              <option value="L21">L21 人工智慧技術應用與規劃（共 {allQuestions.filter((q) => q.subject === 'L21').length} 題）</option>
+              <option value="L22">L22 大數據處理分析與應用（共 {allQuestions.filter((q) => q.subject === 'L22').length} 題）</option>
+              <option value="L23">L23 機器學習技術與應用（共 {allQuestions.filter((q) => q.subject === 'L23').length} 題）</option>
+            </select>
+          </label>
+
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.88rem' }}>
+            <span style={{ fontWeight: 600 }}>試題梯次</span>
+            <select
+              value={mockRound}
+              onChange={(e) => setMockRound(e.target.value)}
+              style={{
+                padding: '9px 12px',
+                borderRadius: '8px',
+                border: '1px solid var(--border-strong)',
+                background: 'var(--bg-subtle)'
+              }}
+            >
+              <option value="ALL">全部梯次混合抽題</option>
+              {rounds.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
             </select>
           </label>
 
@@ -356,7 +450,7 @@ export function ExamHubView({ progress, onStartExam, onOpenReview }: ExamHubView
                 checked={codeFocusOnly}
                 onChange={(e) => setCodeFocusOnly(e.target.checked)}
               />
-              <span>僅抽 Python 程式碼閱讀題</span>
+              <span>僅抽程式／附圖題</span>
             </label>
           ) : null}
 

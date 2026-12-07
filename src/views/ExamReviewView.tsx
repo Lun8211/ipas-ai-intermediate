@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Bookmark, CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
+import { QuestionImage } from '../components/QuestionImage';
 import { getUnitMeta } from '../data/curriculum';
-import { QUESTION_BY_ID } from '../data/questions';
+import { getQuestionById } from '../data/questions';
 import type { ExamAttempt, UnitCode, UserProgress } from '../types/ipas';
 import { CodeSnippet } from '../utils/pythonHighlight';
 import { evaluateIntermediateCertification } from '../utils/scoring';
@@ -36,7 +37,7 @@ export function ExamReviewView({
   const unitBreakdown = useMemo(() => {
     const map = new Map<UnitCode, { total: number; correct: number }>();
     for (const qid of attempt.questionIds) {
-      const q = QUESTION_BY_ID[qid];
+      const q = getQuestionById(qid);
       if (!q) continue;
       const entry = map.get(q.unit) ?? { total: 0, correct: 0 };
       entry.total += 1;
@@ -55,7 +56,7 @@ export function ExamReviewView({
   const wrongIds = useMemo(
     () =>
       attempt.questionIds.filter((qid) => {
-        const q = QUESTION_BY_ID[qid];
+        const q = getQuestionById(qid);
         const ans = attempt.answers[qid];
         return q && ans !== undefined && ans !== q.answerIndex;
       }),
@@ -80,7 +81,7 @@ export function ExamReviewView({
   }, [attempt, progress.examAttempts]);
 
   const filteredIds = attempt.questionIds.filter((qid) => {
-    const q = QUESTION_BY_ID[qid];
+    const q = getQuestionById(qid);
     if (!q) return false;
     const chosen = attempt.answers[qid];
     if (filter === 'wrong') return chosen !== undefined && chosen !== q.answerIndex;
@@ -243,7 +244,7 @@ export function ExamReviewView({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
             {filteredIds.map((qid) => {
-              const q = QUESTION_BY_ID[qid];
+              const q = getQuestionById(qid);
               if (!q) return null;
               const origNum = attempt.questionIds.indexOf(qid) + 1;
               const chosen = attempt.answers[qid];
@@ -261,6 +262,7 @@ export function ExamReviewView({
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                       <span className="badge badge--neutral">第 {origNum} 題</span>
+                      {q.round ? <span className="badge badge--neutral">{q.round}</span> : null}
                       <span className="badge badge--brand">{q.unit} · {q.indicator}</span>
                       {isCorrect ? (
                         <span className="badge badge--success">
@@ -285,6 +287,7 @@ export function ExamReviewView({
                   </div>
 
                   <p style={{ fontWeight: 600, marginBottom: '10px', whiteSpace: 'pre-line' }}>{q.stem}</p>
+                  {q.imageUrl ? <QuestionImage src={q.imageUrl} alt={`${q.id} 題目附圖`} /> : null}
                   {q.codeSnippet ? <CodeSnippet code={q.codeSnippet} /> : null}
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
@@ -320,9 +323,15 @@ export function ExamReviewView({
                   <div className="feedback-box feedback-box--info" style={{ marginTop: 0 }}>
                     <div style={{ fontWeight: 700, marginBottom: '4px' }}>解析：</div>
                     <p style={{ margin: '0 0 6px', fontSize: '0.9rem' }}>{q.explanation}</p>
-                    <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--brand-accent)' }}>
-                      💡 {q.keyTakeaway}
-                    </div>
+                    {q.keyTakeaway ? (
+                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--brand-accent)' }}>
+                        💡 {q.keyTakeaway}
+                      </div>
+                    ) : q.topic ? (
+                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--brand-accent)' }}>
+                        📌 主題：{q.chapter ? `${q.chapter} · ` : ''}{q.topic}
+                      </div>
+                    ) : null}
                   </div>
                 </article>
               );

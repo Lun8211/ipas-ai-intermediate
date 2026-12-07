@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Clock, Flag, Maximize2, Send, ShieldAlert } from 'lucide-react';
 import { ModalDialog } from '../components/ModalDialog';
+import { QuestionImage } from '../components/QuestionImage';
 import { QuestionPalette } from '../components/QuestionPalette';
-import { QUESTION_BY_ID } from '../data/questions';
+import { getQuestionById } from '../data/questions';
 import type { ExamAttempt, SubjectCode } from '../types/ipas';
 import { CodeSnippet } from '../utils/pythonHighlight';
 
@@ -53,7 +54,7 @@ export function ExamRunnerView({ config, onSubmitAttempt, onCancel }: ExamRunner
       let unansweredCount = 0;
 
       for (const qid of config.questionIds) {
-        const q = QUESTION_BY_ID[qid];
+        const q = getQuestionById(qid);
         const chosen = answers[qid];
         if (chosen === undefined) {
           unansweredCount += 1;
@@ -134,7 +135,7 @@ export function ExamRunnerView({ config, onSubmitAttempt, onCancel }: ExamRunner
   }, []);
 
   const currentQid = config.questionIds[currentIndex];
-  const question = QUESTION_BY_ID[currentQid];
+  const question = getQuestionById(currentQid);
   const answeredCount = Object.keys(answers).length;
   const unansweredCount = config.questionIds.length - answeredCount;
   const isFlagged = flaggedIds.includes(currentQid);
@@ -158,6 +159,8 @@ export function ExamRunnerView({ config, onSubmitAttempt, onCancel }: ExamRunner
                 第 {currentIndex + 1} / {config.questionIds.length} 題
               </span>
               <span className="badge badge--neutral">{question.subject} 模擬試題</span>
+              {question.round ? <span className="badge badge--neutral">{question.round}</span> : null}
+              {question.imageUrl ? <span className="badge badge--info">🖼️ 附圖題</span> : null}
               {question.questionType === 'code' ? (
                 <span className="badge badge--info">🐍 程式閱讀題</span>
               ) : null}
@@ -187,6 +190,9 @@ export function ExamRunnerView({ config, onSubmitAttempt, onCancel }: ExamRunner
           </div>
 
           <div className="quiz-stem">{question.stem}</div>
+          {question.imageUrl ? (
+            <QuestionImage src={question.imageUrl} alt={`${question.id} 題目附圖`} />
+          ) : null}
           {question.codeSnippet ? <CodeSnippet code={question.codeSnippet} /> : null}
 
           <div className="option-list" role="radiogroup" aria-label="模擬考選項">
