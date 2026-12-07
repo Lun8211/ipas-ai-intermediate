@@ -328,7 +328,7 @@ export function AuthView({
           <span className="badge" style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', marginBottom: '8px' }}>
             經濟部 iPAS 中級線上備考系統
           </span>
-          <h1>iPAS AI應用規劃師（中級）</h1>
+          <h1>iPAS AI應用規劃師中級練習平台</h1>
           <p>帳號安全雲端驗證 · L21 / L22 / L23 題庫 · 跨裝置練習進度自動同步</p>
         </div>
       </div>
