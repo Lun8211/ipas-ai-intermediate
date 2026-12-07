@@ -76,6 +76,8 @@ const SettingsModal = lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
 
+const CLOUD_SAVE_DEBOUNCE_MS = 8000;
+
 interface AuthenticatedAppProps {
   isGuest?: boolean;
   firebaseUser: User | null;
@@ -108,6 +110,8 @@ export function AuthenticatedApp({
 
   const loadedUidRef = useRef<string | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const lastSavedProgressRef = useRef<UserProgress | null>(null);
+  const hasPendingCloudSaveRef = useRef<boolean>(false);
   const latestProgressRef = useRef<UserProgress>(progress);
   latestProgressRef.current = progress;
 
@@ -135,6 +139,8 @@ export function AuthenticatedApp({
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    lastSavedProgressRef.current = data;
+    hasPendingCloudSaveRef.current = false;
     setSyncStatus('saving');
     try {
       const readiness = computeOverallReadiness(data);
@@ -145,6 +151,7 @@ export function AuthenticatedApp({
       });
       setSyncStatus('saved');
     } catch {
+      hasPendingCloudSaveRef.current = true;
       setSyncStatus('error');
     }
   }, [isGuest]);
@@ -153,13 +160,17 @@ export function AuthenticatedApp({
   useEffect(() => {
     let cancelled = false;
     loadedUidRef.current = null;
+    lastSavedProgressRef.current = null;
+    hasPendingCloudSaveRef.current = false;
     setActivePractice(null);
     setActiveExamConfig(null);
     setReviewAttempt(null);
     setView('dashboard');
 
     if (isGuest || !firebaseUser) {
-      setProgress(getDefaultProgress(account.displayName));
+      const freshGuest = getDefaultProgress(account.displayName);
+      lastSavedProgressRef.current = freshGuest;
+      setProgress(freshGuest);
       setSyncStatus('guest');
       setProgressLoading(false);
       return;
@@ -171,6 +182,8 @@ export function AuthenticatedApp({
       .then((cloudProg) => {
         if (cancelled) return;
         loadedUidRef.current = uid;
+        lastSavedProgressRef.current = cloudProg;
+        hasPendingCloudSaveRef.current = false;
         setProgress(cloudProg);
         setSyncStatus('saved');
       })
@@ -225,8 +238,10 @@ export function AuthenticatedApp({
     if (isGuest || !firebaseUser) return;
     if (progressLoading || account.status !== 'approved') return;
     if (loadedUidRef.current !== firebaseUser.uid) return;
+    if (progress === lastSavedProgressRef.current) return;
 
     saveUserCachedProgress(firebaseUser.uid, progress);
+    hasPendingCloudSaveRef.current = true;
     setSyncStatus('saving');
 
     if (saveTimerRef.current !== null) {
@@ -235,7 +250,7 @@ export function AuthenticatedApp({
     const uid = firebaseUser.uid;
     saveTimerRef.current = window.setTimeout(() => {
       void flushCloudSave(uid, latestProgressRef.current);
-    }, 700);
+    }, CLOUD_SAVE_DEBOUNCE_MS);
 
     return () => {
       if (saveTimerRef.current !== null) {
@@ -244,13 +259,13 @@ export function AuthenticatedApp({
     };
   }, [isGuest, progress, progressLoading, firebaseUser, account.status, flushCloudSave]);
 
-  // Flush cloud save when hiding tab or closing page
+  // Flush pending cloud save immediately when hiding tab or leaving page
   useEffect(() => {
     if (isGuest || !firebaseUser) return;
     const uid = firebaseUser.uid;
-    const handleVisibility = () => {
+    const flushIfPending = () => {
       if (
-        document.hidden &&
+        hasPendingCloudSaveRef.current &&
         !progressLoading &&
         account.status === 'approved' &&
         loadedUidRef.current === uid
@@ -258,16 +273,40 @@ export function AuthenticatedApp({
         void flushCloudSave(uid, latestProgressRef.current);
       }
     };
+    const handleVisibility = () => {
+      if (document.hidden) {
+        flushIfPending();
+      }
+    };
     document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', flushIfPending);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', flushIfPending);
+    };
   }, [isGuest, progressLoading, firebaseUser, account.status, flushCloudSave]);
+
+  // Flush pending cloud save immediately when returning to dashboard
+  useEffect(() => {
+    if (
+      view === 'dashboard' &&
+      !isGuest &&
+      firebaseUser &&
+      hasPendingCloudSaveRef.current &&
+      !progressLoading &&
+      account.status === 'approved' &&
+      loadedUidRef.current === firebaseUser.uid
+    ) {
+      void flushCloudSave(firebaseUser.uid, latestProgressRef.current);
+    }
+  }, [view, isGuest, firebaseUser, progressLoading, account.status, flushCloudSave]);
 
   const handleLogout = async () => {
     if (isGuest || !firebaseUser) {
       onExitGuest?.('login');
       return;
     }
-    if (!progressLoading && account.status === 'approved') {
+    if (hasPendingCloudSaveRef.current && !progressLoading && account.status === 'approved') {
       await flushCloudSave(firebaseUser.uid, latestProgressRef.current);
     }
     await signOut(auth);
