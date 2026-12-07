@@ -910,8 +910,77 @@
 .auth-card-wrap {
   width: 100%;
   max-width: 480px;
-  margin: -38px auto 48px;
+  margin: -38px auto 28px;
   padding: 0 16px;
+}
+
+.auth-overview {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto 48px;
+  padding: 0 16px;
+}
+
+.auth-overview-head {
+  margin-bottom: 18px;
+}
+
+.auth-overview-head h2 {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+}
+
+.auth-overview-head p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  line-height: 1.65;
+}
+
+.auth-subject-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.auth-subject-card {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+}
+
+.auth-subject-card h3 {
+  margin: 8px 0 6px;
+  font-size: 0.96rem;
+}
+
+.auth-subject-card p {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.auth-feature-list {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.auth-feature-list strong {
+  color: var(--text-main);
+}
+
+@media (max-width: 760px) {
+  .auth-subject-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .text-input {

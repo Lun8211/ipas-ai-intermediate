@@ -695,6 +695,42 @@ export function AuthView({
           </div>
         )}
       </main>
+
+      <section className="auth-overview" aria-labelledby="platform-overview-heading">
+        <div className="card">
+          <div className="auth-overview-head">
+            <h2 id="platform-overview-heading">經濟部 iPAS AI應用規劃師（中級）備考內容總覽</h2>
+            <p>
+              本平台專為報考經濟部 iPAS AI應用規劃師中級能力鑑定的考生設計，整合官方歷屆考題、學習指引題庫、每日觀念卡與 CBT 電腦模擬考，協助系統化掌握三大考科重點。
+            </p>
+          </div>
+
+          <div className="auth-subject-grid">
+            <article className="auth-subject-card">
+              <span className="badge badge--primary">L21</span>
+              <h3>人工智慧技術應用與規劃</h3>
+              <p>涵蓋 AI 導入評估、資料治理與法遵、生成式 AI 與 RAG 系統規劃、模型風險管理與企業落地策略。</p>
+            </article>
+            <article className="auth-subject-card">
+              <span className="badge badge--primary">L22</span>
+              <h3>大數據處理分析與應用</h3>
+              <p>涵蓋資料管線與 ETL 架構、分散式運算與儲存、探索性資料分析、特徵工程、統計推論與視覺化判讀。</p>
+            </article>
+            <article className="auth-subject-card">
+              <span className="badge badge--primary">L23</span>
+              <h3>機器學習技術與應用</h3>
+              <p>涵蓋監督／非監督學習演算法、深度學習與 Transformer、模型評估指標、過擬合調校與 MLOps 部署。</p>
+            </article>
+          </div>
+
+          <ul className="auth-feature-list">
+            <li><strong>官方公開題庫即時同步：</strong>收錄 114／115 年中級試題與學習指引題目，完整支援圖表題縮放檢視。</li>
+            <li><strong>CBT 電腦模擬測驗：</strong>依真實考試節奏計時作答，考後自動計分、顯示詳細解析與各單元弱點診斷。</li>
+            <li><strong>章節講義與每日觀念卡：</strong>結合 11 個核心單元講義、翻卡記憶與互動式實驗室，加速建立解題直覺。</li>
+            <li><strong>跨裝置雲端紀錄同步：</strong>登入後自動同步刷題進度、錯題本與收藏清單，手機與電腦無縫接續複習。</li>
+          </ul>
+        </div>
+      </section>
     </div>
   );
 }
