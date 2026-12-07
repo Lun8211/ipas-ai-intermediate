@@ -24,6 +24,7 @@ import type {
   UserAccountDoc,
   UserProgress
 } from './types/ipas';
+import { trackAppView } from './utils/analytics';
 import { loadCloudProgress, saveCloudProgress, subscribeAllUsers } from './utils/cloudSync';
 import { computeOverallReadiness } from './utils/scoring';
 import {
@@ -222,6 +223,11 @@ export function AuthenticatedApp({
   useEffect(() => {
     void loadBank(false);
   }, [loadBank]);
+
+  // Track SPA view transitions in Google Analytics 4 (no PII sent)
+  useEffect(() => {
+    trackAppView(view, isGuest);
+  }, [view, isGuest]);
 
   // Admin-only live subscription on all user accounts
   useEffect(() => {

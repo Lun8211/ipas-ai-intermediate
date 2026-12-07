@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { auth } from './lib/firebase';
 import type { ColorSchemePreference, UserAccountDoc } from './types/ipas';
 import { ensureUserAccountDoc, subscribeUserAccount } from './utils/cloudSync';
+import { trackAnalyticsEvent } from './utils/analytics';
 import { applyColorScheme, getStoredColorScheme } from './utils/storage';
 import { AuthView } from './views/AuthView';
 
@@ -95,6 +96,7 @@ export function App() {
   };
 
   const handleEnterGuest = () => {
+    trackAnalyticsEvent('enter_guest_mode');
     setIsGuest(true);
   };
 

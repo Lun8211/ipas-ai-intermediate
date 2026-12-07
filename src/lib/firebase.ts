@@ -16,7 +16,8 @@ const firebaseConfig = {
   projectId: 'ipas-ai-l2-lun8211',
   storageBucket: 'ipas-ai-l2-lun8211.firebasestorage.app',
   messagingSenderId: '553181857273',
-  appId: '1:553181857273:web:c4777d7c0059e1f6632928'
+  appId: '1:553181857273:web:c4777d7c0059e1f6632928',
+  measurementId: 'G-FHNC4RG13Q'
 };
 
 const RECAPTCHA_V3_SITE_KEY = (import.meta.env.VITE_RECAPTCHA_SITE_KEY ?? '').trim();
