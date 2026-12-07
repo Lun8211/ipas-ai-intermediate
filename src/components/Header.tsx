@@ -21,9 +21,10 @@ interface HeaderProps {
   subDetail?: string;
   profileName: string;
   userEmail: string;
+  isGuest?: boolean;
   isAdmin: boolean;
   pendingCount: number;
-  syncStatus: 'idle' | 'saving' | 'saved' | 'error';
+  syncStatus: 'idle' | 'saving' | 'saved' | 'error' | 'guest';
   selectedTrack: TrackId;
   onNavigate: (view: AppView) => void;
   onOpenSettings: () => void;
@@ -37,6 +38,7 @@ export function Header({
   subDetail,
   profileName,
   userEmail,
+  isGuest = false,
   isAdmin,
   pendingCount,
   syncStatus,
@@ -49,11 +51,13 @@ export function Header({
   const trackInfo = TRACKS.find((t) => t.id === selectedTrack) ?? TRACKS[1];
 
   const syncLabel =
-    syncStatus === 'saving'
-      ? '☁️ 同步中...'
-      : syncStatus === 'error'
-        ? '⚠️ 離線暫存'
-        : '☁️ 雲端已同步';
+    isGuest || syncStatus === 'guest'
+      ? '⏳ 遊客模式（不保存進度）'
+      : syncStatus === 'saving'
+        ? '☁️ 同步中...'
+        : syncStatus === 'error'
+          ? '⚠️ 離線暫存'
+          : '☁️ 雲端已同步';
 
   if (view === 'dashboard') {
     return (
@@ -122,7 +126,7 @@ export function Header({
               </button>
               <button type="button" className="nav-pill" onClick={onLogout}>
                 <LogOut size={15} aria-hidden="true" />
-                登出
+                {isGuest ? '登入 / 申請' : '登出'}
               </button>
             </nav>
           </div>
@@ -169,7 +173,7 @@ export function Header({
             type="button"
             className="nav-pill"
             onClick={onLogout}
-            aria-label="登出"
+            aria-label={isGuest ? '離開遊客模式前往登入' : '登出'}
           >
             <LogOut size={15} aria-hidden="true" />
           </button>

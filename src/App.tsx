@@ -8,11 +8,24 @@ import { AuthView } from './views/AuthView';
 
 const AuthenticatedApp = lazy(() => import('./AuthenticatedApp'));
 
+const GUEST_ACCOUNT: UserAccountDoc = {
+  uid: 'guest',
+  email: '免帳密體驗',
+  displayName: '遊客體驗',
+  role: 'student',
+  status: 'approved',
+  applicationNote: '',
+  createdAt: '',
+  updatedAt: ''
+};
+
 export function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [account, setAccount] = useState<UserAccountDoc | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [authTick, setAuthTick] = useState(0);
+  const [isGuest, setIsGuest] = useState<boolean>(false);
+  const [authInitialTab, setAuthInitialTab] = useState<'login' | 'apply'>('login');
   const [colorScheme, setColorScheme] = useState<ColorSchemePreference>(() => getStoredColorScheme());
 
   const syncUserSession = useCallback(async (user: User): Promise<UserAccountDoc | null> => {
@@ -44,6 +57,7 @@ export function App() {
         return;
       }
 
+      setIsGuest(false);
       setAuthLoading(true);
       setFirebaseUser(user);
       await syncUserSession(user);
@@ -84,7 +98,18 @@ export function App() {
   };
 
   const handleLogout = async () => {
+    setIsGuest(false);
+    setAuthInitialTab('login');
     await signOut(auth);
+  };
+
+  const handleEnterGuest = () => {
+    setIsGuest(true);
+  };
+
+  const handleExitGuest = (targetTab: 'login' | 'apply' = 'login') => {
+    setAuthInitialTab(targetTab);
+    setIsGuest(false);
   };
 
   const handleRefreshGate = async (): Promise<string | null> => {
@@ -119,10 +144,41 @@ export function App() {
         currentUser={firebaseUser}
         account={account}
         gateMode="loading"
+        initialTab={authInitialTab}
         onRefreshGate={handleRefreshGate}
         onLogout={handleLogout}
         onAppliedAccountReady={(acc) => setAccount(acc)}
+        onEnterGuest={handleEnterGuest}
       />
+    );
+  }
+
+  if (!firebaseUser && isGuest) {
+    return (
+      <Suspense
+        fallback={
+          <div className="auth-shell">
+            <main className="auth-card-wrap">
+              <div className="card" style={{ textAlign: 'center', padding: '42px 24px' }}>
+                <div style={{ fontSize: '2rem', marginBottom: '10px' }}>⏳</div>
+                <h2 style={{ margin: '0 0 6px' }}>正在載入遊客體驗工作區...</h2>
+                <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                  按需載入公開題庫與互動學習模組
+                </p>
+              </div>
+            </main>
+          </div>
+        }
+      >
+        <AuthenticatedApp
+          isGuest
+          firebaseUser={null}
+          account={GUEST_ACCOUNT}
+          colorScheme={colorScheme}
+          onChangeColorScheme={handleChangeColorScheme}
+          onExitGuest={handleExitGuest}
+        />
+      </Suspense>
     );
   }
 
@@ -132,9 +188,11 @@ export function App() {
         currentUser={null}
         account={null}
         gateMode="auth-form"
+        initialTab={authInitialTab}
         onRefreshGate={handleRefreshGate}
         onLogout={handleLogout}
         onAppliedAccountReady={(acc) => setAccount(acc)}
+        onEnterGuest={handleEnterGuest}
       />
     );
   }
@@ -145,9 +203,11 @@ export function App() {
         currentUser={firebaseUser}
         account={account}
         gateMode="admin-verify"
+        initialTab={authInitialTab}
         onRefreshGate={handleRefreshGate}
         onLogout={handleLogout}
         onAppliedAccountReady={(acc) => setAccount(acc)}
+        onEnterGuest={handleEnterGuest}
       />
     );
   }
@@ -164,9 +224,11 @@ export function App() {
         currentUser={firebaseUser}
         account={account}
         gateMode={mode}
+        initialTab={authInitialTab}
         onRefreshGate={handleRefreshGate}
         onLogout={handleLogout}
         onAppliedAccountReady={(acc) => setAccount(acc)}
+        onEnterGuest={handleEnterGuest}
       />
     );
   }

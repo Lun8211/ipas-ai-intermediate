@@ -14,11 +14,13 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Info,
   KeyRound,
   LogIn,
   LogOut,
   MailCheck,
   RefreshCw,
+  Sparkles,
   UserPlus,
   XCircle
 } from 'lucide-react';
@@ -30,9 +32,11 @@ interface AuthViewProps {
   currentUser: User | null;
   account: UserAccountDoc | null;
   gateMode: 'auth-form' | 'admin-verify' | 'pending' | 'rejected' | 'disabled' | 'loading';
+  initialTab?: 'login' | 'apply';
   onRefreshGate: () => Promise<string | null>;
   onLogout: () => Promise<void>;
   onAppliedAccountReady: (acc: UserAccountDoc) => void;
+  onEnterGuest: () => void;
 }
 
 function mapFirebaseAuthError(err: unknown): string {
@@ -96,11 +100,13 @@ export function AuthView({
   currentUser,
   account,
   gateMode,
+  initialTab = 'login',
   onRefreshGate,
   onLogout,
-  onAppliedAccountReady
+  onAppliedAccountReady,
+  onEnterGuest
 }: AuthViewProps) {
-  const [tab, setTab] = useState<'login' | 'apply' | 'reset'>('login');
+  const [tab, setTab] = useState<'login' | 'apply' | 'reset'>(initialTab);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -114,6 +120,10 @@ export function AuthView({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -552,9 +562,46 @@ export function AuthView({
                     沒有帳號？立即申請
                   </button>
                 </div>
+
+                <div className="auth-divider" aria-hidden="true">
+                  <span>或免帳號直接體驗</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn--outline"
+                  disabled={busy}
+                  onClick={onEnterGuest}
+                  style={{ width: '100%' }}
+                >
+                  <Sparkles size={16} aria-hidden="true" />
+                  遊客免帳密登入練習
+                </button>
+                <p style={{ margin: '-6px 0 0', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  可立即體驗全部題庫、模擬考與互動功能（練習進度不會保存）
+                </p>
               </form>
             ) : tab === 'apply' ? (
               <form onSubmit={handleApply} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div className="feedback-box feedback-box--info" style={{ marginTop: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '0.87rem', lineHeight: 1.55 }}>
+                    <Info size={17} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+                    <div>
+                      <strong>遊客帳號體驗提示：</strong>
+                      用遊客帳號免帳密登入即可<strong>體驗平台所有功能</strong>，但<strong>無法保存練習進度</strong>（重新整理或關閉頁面即清空）；若希望長期保留刷題紀錄並跨裝置同步，請於下方申請正式帳號。
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn--outline btn--sm"
+                    disabled={busy}
+                    onClick={onEnterGuest}
+                    style={{ alignSelf: 'flex-start' }}
+                  >
+                    <Sparkles size={14} aria-hidden="true" />
+                    先用遊客帳號免帳密體驗
+                  </button>
+                </div>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.9rem' }}>
                   <span style={{ fontWeight: 700 }}>姓名 / 顯示名稱 *</span>
                   <input

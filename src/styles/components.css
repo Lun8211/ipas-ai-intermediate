@@ -914,6 +914,42 @@
   padding: 0 16px;
 }
 
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-color);
+}
+
+.guest-notice-bar {
+  background: var(--warning-soft, rgba(245, 158, 11, 0.14));
+  border-bottom: 1px solid var(--warning-border, rgba(245, 158, 11, 0.38));
+  padding: 10px 20px;
+}
+
+.guest-notice-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.86rem;
+  color: var(--text-main);
+  line-height: 1.5;
+}
+
 .auth-overview {
   width: 100%;
   max-width: 860px;

@@ -14,6 +14,7 @@ import { ModalDialog } from './ModalDialog';
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
+  isGuest?: boolean;
   firebaseUser: User | null;
   colorScheme: ColorSchemePreference;
   onChangeColorScheme: (pref: ColorSchemePreference) => void;
@@ -21,18 +22,21 @@ interface SettingsModalProps {
   onUpdateProfile: (patch: Partial<Pick<UserProgress, 'profileName' | 'selectedTrack' | 'targetExamDate'>>) => void;
   onImportProgress: (imported: UserProgress) => void;
   onResetProgress: () => void;
+  onApplyAccount?: () => void;
 }
 
 export function SettingsModal({
   open,
   onClose,
+  isGuest = false,
   firebaseUser,
   colorScheme,
   onChangeColorScheme,
   progress,
   onUpdateProfile,
   onImportProgress,
-  onResetProgress
+  onResetProgress,
+  onApplyAccount
 }: SettingsModalProps) {
   const [osDark, setOsDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -47,7 +51,7 @@ export function SettingsModal({
   const [pwdBusy, setPwdBusy] = useState(false);
   const [pwdMsg, setPwdMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const legacyAvailable = open && hasLegacyGuestProgress();
+  const legacyAvailable = open && !isGuest && hasLegacyGuestProgress();
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -131,7 +135,7 @@ export function SettingsModal({
 
   return (
     <>
-      <ModalDialog open={open} onClose={onClose} title="帳號設定與雲端紀錄備份">
+      <ModalDialog open={open} onClose={onClose} title={isGuest ? '遊客體驗設定' : '帳號設定與雲端紀錄備份'}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {/* 3-State Color Scheme Toggle */}
           <section>
@@ -175,12 +179,14 @@ export function SettingsModal({
             <h2 style={{ fontSize: '0.96rem', marginBottom: '2px' }}>報考組別與個人資料</h2>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.9rem' }}>
-              <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>學員顯示名稱（同步雲端）</span>
+              <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
+                {isGuest ? '體驗顯示名稱（僅本次瀏覽生效，不會保存）' : '學員顯示名稱（同步雲端）'}
+              </span>
               <input
                 type="text"
                 value={progress.profileName}
                 maxLength={24}
-                onChange={(e) => onUpdateProfile({ profileName: e.target.value || '中級備考學員' })}
+                onChange={(e) => onUpdateProfile({ profileName: e.target.value || (isGuest ? '遊客體驗' : '中級備考學員') })}
                 className="text-input"
               />
             </label>
@@ -263,39 +269,68 @@ export function SettingsModal({
             </section>
           ) : null}
 
-          {/* Export / Import */}
-          <section style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <h2 style={{ fontSize: '0.96rem', marginBottom: '2px' }}>學習紀錄匯出與還原</h2>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: 0 }}>
-              您的刷題進度會自動同步到 Firebase 雲端帳號，換手機或換電腦重新登入即可接續；也可另行匯出 JSON 備份。
-            </p>
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn--outline btn--sm" onClick={handleDownloadBackup}>
-                <Download size={15} aria-hidden="true" />
-                匯出進度 JSON
-              </button>
-              <label className="btn btn--outline btn--sm" style={{ cursor: 'pointer' }}>
-                <Upload size={15} aria-hidden="true" />
-                匯入備份檔
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  className="sr-only"
-                  onChange={handleUploadBackup}
-                />
-              </label>
-              {legacyAvailable ? (
-                <button type="button" className="btn btn--primary btn--sm" onClick={handleImportLegacyLocal}>
-                  📥 匯入先前本機舊版進度
+          {/* Export / Import or Guest Persistence Notice */}
+          {isGuest ? (
+            <section
+              style={{
+                padding: '14px',
+                borderRadius: '10px',
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-color)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px'
+              }}
+            >
+              <h2 style={{ fontSize: '0.96rem', margin: 0 }}>遊客模式進度說明</h2>
+              <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.6 }}>
+                目前為遊客體驗模式，可完整體驗所有功能，但練習進度、收藏題目與模擬考成績不會保存（重新整理或離開即清空），也不提供雲端同步與匯出備份。
+              </p>
+              {onApplyAccount ? (
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  style={{ alignSelf: 'flex-start' }}
+                  onClick={onApplyAccount}
+                >
+                  前往申請正式帳號
                 </button>
               ) : null}
-            </div>
-            {importFeedback ? (
-              <div className="badge badge--info" style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}>
-                {importFeedback}
+            </section>
+          ) : (
+            <section style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <h2 style={{ fontSize: '0.96rem', marginBottom: '2px' }}>學習紀錄匯出與還原</h2>
+              <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: 0 }}>
+                您的刷題進度會自動同步到 Firebase 雲端帳號，換手機或換電腦重新登入即可接續；也可另行匯出 JSON 備份。
+              </p>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn--outline btn--sm" onClick={handleDownloadBackup}>
+                  <Download size={15} aria-hidden="true" />
+                  匯出進度 JSON
+                </button>
+                <label className="btn btn--outline btn--sm" style={{ cursor: 'pointer' }}>
+                  <Upload size={15} aria-hidden="true" />
+                  匯入備份檔
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    className="sr-only"
+                    onChange={handleUploadBackup}
+                  />
+                </label>
+                {legacyAvailable ? (
+                  <button type="button" className="btn btn--primary btn--sm" onClick={handleImportLegacyLocal}>
+                    📥 匯入先前本機舊版進度
+                  </button>
+                ) : null}
               </div>
-            ) : null}
-          </section>
+              {importFeedback ? (
+                <div className="badge badge--info" style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}>
+                  {importFeedback}
+                </div>
+              ) : null}
+            </section>
+          )}
 
           {/* Danger Zone */}
           <section
@@ -308,9 +343,13 @@ export function SettingsModal({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
               <div>
-                <strong style={{ color: 'var(--danger)', fontSize: '0.92rem' }}>清除本帳號全部練習紀錄</strong>
+                <strong style={{ color: 'var(--danger)', fontSize: '0.92rem' }}>
+                  {isGuest ? '清除本次遊客體驗紀錄' : '清除本帳號全部練習紀錄'}
+                </strong>
                 <p style={{ margin: '2px 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  將重置本帳號雲端與本機的答題正確率、闖關 XP 與模擬考歷史紀錄。
+                  {isGuest
+                    ? '將重置本次瀏覽期間暫存於記憶體的答題正確率、闖關 XP 與模擬考紀錄。'
+                    : '將重置本帳號雲端與本機的答題正確率、闖關 XP 與模擬考歷史紀錄。'}
                 </p>
               </div>
               <button
@@ -357,7 +396,9 @@ export function SettingsModal({
         }
       >
         <p style={{ margin: 0, fontSize: '0.94rem', color: 'var(--text-muted)' }}>
-          此動作會清除本帳號雲端儲存的刷題紀錄、收藏清單、闖關 XP 與模擬考分數且無法復原。若要保留紀錄，請先取消並匯出 JSON 備份。
+          {isGuest
+            ? '此動作會清空本次遊客體驗期間的刷題紀錄、收藏清單、闖關 XP 與模擬考分數。'
+            : '此動作會清除本帳號雲端儲存的刷題紀錄、收藏清單、闖關 XP 與模擬考分數且無法復原。若要保留紀錄，請先取消並匯出 JSON 備份。'}
         </p>
       </ModalDialog>
     </>

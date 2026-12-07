@@ -77,27 +77,33 @@ const SettingsModal = lazy(() =>
 );
 
 interface AuthenticatedAppProps {
-  firebaseUser: User;
+  isGuest?: boolean;
+  firebaseUser: User | null;
   account: UserAccountDoc;
   colorScheme: ColorSchemePreference;
   onChangeColorScheme: (pref: ColorSchemePreference) => void;
+  onExitGuest?: (targetTab?: 'login' | 'apply') => void;
 }
 
 export function AuthenticatedApp({
+  isGuest = false,
   firebaseUser,
   account,
   colorScheme,
-  onChangeColorScheme
+  onChangeColorScheme,
+  onExitGuest
 }: AuthenticatedAppProps) {
   const [progress, setProgress] = useState<UserProgress>(() =>
     getDefaultProgress(account.displayName)
   );
-  const [progressLoading, setProgressLoading] = useState<boolean>(true);
+  const [progressLoading, setProgressLoading] = useState<boolean>(() => !isGuest);
   const [remoteBank, setRemoteBank] = useState<RemoteBankData | null>(null);
   const [bankLoading, setBankLoading] = useState<boolean>(true);
   const [refreshingBank, setRefreshingBank] = useState<boolean>(false);
   const [bankError, setBankError] = useState<string | null>(null);
-  const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error' | 'guest'>(() =>
+    isGuest ? 'guest' : 'idle'
+  );
   const [allUsers, setAllUsers] = useState<UserAccountDoc[]>([]);
 
   const loadedUidRef = useRef<string | null>(null);
@@ -124,7 +130,7 @@ export function AuthenticatedApp({
   const [reviewAttempt, setReviewAttempt] = useState<ExamAttempt | null>(null);
 
   const flushCloudSave = useCallback(async (uid: string, data: UserProgress) => {
-    if (loadedUidRef.current !== uid) return;
+    if (isGuest || loadedUidRef.current !== uid) return;
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -141,28 +147,36 @@ export function AuthenticatedApp({
     } catch {
       setSyncStatus('error');
     }
-  }, []);
+  }, [isGuest]);
 
   // Load user's cloud progress on login/user change before enabling auto-save
   useEffect(() => {
     let cancelled = false;
     loadedUidRef.current = null;
-    setProgressLoading(true);
     setActivePractice(null);
     setActiveExamConfig(null);
     setReviewAttempt(null);
     setView('dashboard');
 
-    void loadCloudProgress(firebaseUser.uid, account.displayName)
+    if (isGuest || !firebaseUser) {
+      setProgress(getDefaultProgress(account.displayName));
+      setSyncStatus('guest');
+      setProgressLoading(false);
+      return;
+    }
+
+    setProgressLoading(true);
+    const uid = firebaseUser.uid;
+    void loadCloudProgress(uid, account.displayName)
       .then((cloudProg) => {
         if (cancelled) return;
-        loadedUidRef.current = firebaseUser.uid;
+        loadedUidRef.current = uid;
         setProgress(cloudProg);
         setSyncStatus('saved');
       })
       .catch(() => {
         if (cancelled) return;
-        loadedUidRef.current = firebaseUser.uid;
+        loadedUidRef.current = uid;
         setSyncStatus('error');
       })
       .finally(() => {
@@ -174,7 +188,7 @@ export function AuthenticatedApp({
     return () => {
       cancelled = true;
     };
-  }, [firebaseUser.uid, account.displayName]);
+  }, [isGuest, firebaseUser, account.displayName]);
 
   const loadBank = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) setRefreshingBank(true);
@@ -198,16 +212,17 @@ export function AuthenticatedApp({
 
   // Admin-only live subscription on all user accounts
   useEffect(() => {
-    if (account.role !== 'admin' || account.status !== 'approved') {
+    if (isGuest || account.role !== 'admin' || account.status !== 'approved') {
       setAllUsers([]);
       return;
     }
     const unsub = subscribeAllUsers((list) => setAllUsers(list));
     return () => unsub();
-  }, [account.role, account.status]);
+  }, [isGuest, account.role, account.status]);
 
-  // Debounced auto-save to Firestore whenever progress updates
+  // Debounced auto-save to Firestore whenever progress updates (disabled in guest mode)
   useEffect(() => {
+    if (isGuest || !firebaseUser) return;
     if (progressLoading || account.status !== 'approved') return;
     if (loadedUidRef.current !== firebaseUser.uid) return;
 
@@ -227,32 +242,38 @@ export function AuthenticatedApp({
         window.clearTimeout(saveTimerRef.current);
       }
     };
-  }, [progress, progressLoading, firebaseUser.uid, account.status, flushCloudSave]);
+  }, [isGuest, progress, progressLoading, firebaseUser, account.status, flushCloudSave]);
 
   // Flush cloud save when hiding tab or closing page
   useEffect(() => {
+    if (isGuest || !firebaseUser) return;
+    const uid = firebaseUser.uid;
     const handleVisibility = () => {
       if (
         document.hidden &&
         !progressLoading &&
         account.status === 'approved' &&
-        loadedUidRef.current === firebaseUser.uid
+        loadedUidRef.current === uid
       ) {
-        void flushCloudSave(firebaseUser.uid, latestProgressRef.current);
+        void flushCloudSave(uid, latestProgressRef.current);
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [progressLoading, firebaseUser.uid, account.status, flushCloudSave]);
+  }, [isGuest, progressLoading, firebaseUser, account.status, flushCloudSave]);
 
   const handleLogout = async () => {
+    if (isGuest || !firebaseUser) {
+      onExitGuest?.('login');
+      return;
+    }
     if (!progressLoading && account.status === 'approved') {
       await flushCloudSave(firebaseUser.uid, latestProgressRef.current);
     }
     await signOut(auth);
   };
 
-  const isAdmin = account.role === 'admin';
+  const isAdmin = !isGuest && account.role === 'admin';
   const pendingCount = allUsers.filter((u) => u.status === 'pending').length;
 
   const handleStartPractice = (config: { title: string; filterLabel: string; questionIds: string[] }) => {
@@ -306,7 +327,9 @@ export function AuthenticatedApp({
           next = recordQuestionAnswer(next, qid, chosen, chosen === q.answerIndex);
         }
       }
-      void flushCloudSave(firebaseUser.uid, next);
+      if (!isGuest && firebaseUser) {
+        void flushCloudSave(firebaseUser.uid, next);
+      }
       return next;
     });
     setActiveExamConfig(null);
@@ -359,9 +382,10 @@ export function AuthenticatedApp({
           view="dashboard"
           profileName={account.displayName}
           userEmail={account.email}
+          isGuest={isGuest}
           isAdmin={isAdmin}
           pendingCount={pendingCount}
-          syncStatus="saving"
+          syncStatus={isGuest ? 'guest' : 'saving'}
           selectedTrack={progress.selectedTrack}
           onNavigate={setView}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -370,9 +394,13 @@ export function AuthenticatedApp({
         <main className="page-container">
           <div className="card" style={{ textAlign: 'center', padding: '48px 24px' }}>
             <div style={{ fontSize: '2rem', marginBottom: '10px' }}>⏳</div>
-            <h2 style={{ margin: '0 0 6px' }}>正在載入官方公開題庫與雲端進度...</h2>
+            <h2 style={{ margin: '0 0 6px' }}>
+              {isGuest ? '正在載入官方公開題庫...' : '正在載入官方公開題庫與雲端進度...'}
+            </h2>
             <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-              連線至公開題庫 JSON（questions / concepts / exam-dates）與台灣機房進度同步中
+              {isGuest
+                ? '連線至公開題庫 JSON（questions / concepts / exam-dates）中'
+                : '連線至公開題庫 JSON（questions / concepts / exam-dates）與台灣機房進度同步中'}
             </p>
           </div>
         </main>
@@ -387,6 +415,7 @@ export function AuthenticatedApp({
           view="dashboard"
           profileName={account.displayName}
           userEmail={account.email}
+          isGuest={isGuest}
           isAdmin={isAdmin}
           pendingCount={pendingCount}
           syncStatus={syncStatus}
@@ -419,6 +448,7 @@ export function AuthenticatedApp({
         subDetail={subHeaderMeta.detail}
         profileName={progress.profileName}
         userEmail={account.email}
+        isGuest={isGuest}
         isAdmin={isAdmin}
         pendingCount={pendingCount}
         syncStatus={syncStatus}
@@ -430,6 +460,23 @@ export function AuthenticatedApp({
         onOpenSettings={() => setSettingsOpen(true)}
         onLogout={() => void handleLogout()}
       />
+
+      {isGuest ? (
+        <div className="guest-notice-bar" role="status">
+          <div className="guest-notice-inner">
+            <span>
+              👀 <strong>遊客體驗模式</strong>：可免費體驗平台所有題庫、模擬考與學習功能，但<strong>練習進度與成績紀錄不會保存</strong>（重新整理或離開即清空）。
+            </span>
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              onClick={() => onExitGuest?.('apply')}
+            >
+              申請正式帳號保存進度
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {view === 'dashboard' ? (
         <DashboardView
@@ -606,6 +653,7 @@ export function AuthenticatedApp({
           <SettingsModal
             open={settingsOpen}
             onClose={() => setSettingsOpen(false)}
+            isGuest={isGuest}
             firebaseUser={firebaseUser}
             colorScheme={colorScheme}
             onChangeColorScheme={onChangeColorScheme}
@@ -618,6 +666,10 @@ export function AuthenticatedApp({
               setActivePractice(null);
               setReviewAttempt(null);
             }}
+            onApplyAccount={isGuest ? () => {
+              setSettingsOpen(false);
+              onExitGuest?.('apply');
+            } : undefined}
           />
         </Suspense>
       ) : null}
