@@ -11,7 +11,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { ModalDialog } from '../components/ModalDialog';
-import { isAppCheckConfigured, SUPER_ADMIN_EMAIL } from '../lib/firebase';
+import { isAppCheckConfigured } from '../lib/firebase';
 import type { AccountRole, AccountStatus, UserAccountDoc } from '../types/ipas';
 import { deleteUserAccountAndProgress, reviewUserAccount } from '../utils/cloudSync';
 
@@ -202,7 +202,11 @@ export function AdminView({ currentAdmin, accounts }: AdminViewProps) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {filtered.map((acc) => {
-            const isSuper = acc.email.toLowerCase() === SUPER_ADMIN_EMAIL;
+            const isSuper =
+              acc.role === 'admin' &&
+              acc.status === 'approved' &&
+              acc.applicationNote === '系統管理員帳號' &&
+              (!acc.reviewedBy || acc.reviewedBy.toLowerCase() === acc.email.toLowerCase());
             const isSelf = acc.uid === currentAdmin.uid;
             const st = STATUS_BADGE[acc.status];
             const isBusy = busyUid === acc.uid;
@@ -322,7 +326,8 @@ export function AdminView({ currentAdmin, accounts }: AdminViewProps) {
                       </>
                     ) : (
                       <span className="badge badge--neutral">
-                        <UserX size={13} aria-hidden="true" /> 受保護主管理員
+                        <UserX size={13} aria-hidden="true" />{' '}
+                        {isSuper ? '受保護主管理員' : '目前登入帳號'}
                       </span>
                     )}
                   </div>

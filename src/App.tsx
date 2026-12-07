@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { auth, SUPER_ADMIN_EMAIL } from './lib/firebase';
+import { auth } from './lib/firebase';
 import type { ColorSchemePreference, UserAccountDoc } from './types/ipas';
 import { ensureUserAccountDoc, subscribeUserAccount } from './utils/cloudSync';
 import { applyColorScheme, getStoredColorScheme } from './utils/storage';
@@ -29,13 +29,6 @@ export function App() {
   const [colorScheme, setColorScheme] = useState<ColorSchemePreference>(() => getStoredColorScheme());
 
   const syncUserSession = useCallback(async (user: User): Promise<UserAccountDoc | null> => {
-    const emailLower = (user.email ?? '').trim().toLowerCase();
-    if (emailLower === SUPER_ADMIN_EMAIL && !user.emailVerified) {
-      setAccount(null);
-      setAuthLoading(false);
-      return null;
-    }
-
     try {
       const acc = await ensureUserAccountDoc(user);
       setAccount(acc);
@@ -68,8 +61,6 @@ export function App() {
   // Live subscription on current user's approval doc
   useEffect(() => {
     if (!firebaseUser) return;
-    const emailLower = (firebaseUser.email ?? '').trim().toLowerCase();
-    if (emailLower === SUPER_ADMIN_EMAIL && !firebaseUser.emailVerified) return;
 
     const unsub = subscribeUserAccount(firebaseUser.uid, (acc) => {
       if (acc) {
@@ -120,10 +111,6 @@ export function App() {
     setAuthTick((t) => t + 1);
     if (refreshed) {
       setFirebaseUser(refreshed);
-      const em = (refreshed.email ?? '').trim().toLowerCase();
-      if (em === SUPER_ADMIN_EMAIL && !refreshed.emailVerified) {
-        return '尚未偵測到信箱驗證完成，請確認已點擊 Gmail 驗證信中的連結，稍候 2 秒再點擊一次。';
-      }
       const acc = await syncUserSession(refreshed);
       if (acc && acc.status === 'pending') {
         return '已重新檢查：您的帳號目前仍在等待管理員審核中。';
@@ -133,11 +120,6 @@ export function App() {
   };
 
   // Gate rendering before entering main study app
-  const emailLower = (firebaseUser?.email ?? '').trim().toLowerCase();
-  const isUnverifiedSuperAdmin = Boolean(
-    firebaseUser && emailLower === SUPER_ADMIN_EMAIL && !firebaseUser.emailVerified
-  );
-
   if (authLoading) {
     return (
       <AuthView
@@ -188,21 +170,6 @@ export function App() {
         currentUser={null}
         account={null}
         gateMode="auth-form"
-        initialTab={authInitialTab}
-        onRefreshGate={handleRefreshGate}
-        onLogout={handleLogout}
-        onAppliedAccountReady={(acc) => setAccount(acc)}
-        onEnterGuest={handleEnterGuest}
-      />
-    );
-  }
-
-  if (isUnverifiedSuperAdmin) {
-    return (
-      <AuthView
-        currentUser={firebaseUser}
-        account={account}
-        gateMode="admin-verify"
         initialTab={authInitialTab}
         onRefreshGate={handleRefreshGate}
         onLogout={handleLogout}

@@ -24,14 +24,14 @@ import {
   UserPlus,
   XCircle
 } from 'lucide-react';
-import { auth, SUPER_ADMIN_EMAIL } from '../lib/firebase';
+import { auth } from '../lib/firebase';
 import type { UserAccountDoc } from '../types/ipas';
 import { clearPendingSignupInfo, ensureUserAccountDoc, setPendingSignupInfo } from '../utils/cloudSync';
 
 interface AuthViewProps {
   currentUser: User | null;
   account: UserAccountDoc | null;
-  gateMode: 'auth-form' | 'admin-verify' | 'pending' | 'rejected' | 'disabled' | 'loading';
+  gateMode: 'auth-form' | 'pending' | 'rejected' | 'disabled' | 'loading';
   initialTab?: 'login' | 'apply';
   onRefreshGate: () => Promise<string | null>;
   onLogout: () => Promise<void>;
@@ -59,7 +59,7 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/network-request-failed':
       return '網路連線異常，請檢查網路狀態後再試。';
     case 'auth/expired-action-code':
-      return '此驗證連結已過期，請點擊「重新寄送 Gmail 驗證信」取得最新連結。';
+      return '此驗證連結已過期，請點擊「寄送信箱驗證信」取得最新連結。';
     case 'auth/invalid-action-code':
       return '此驗證碼無效或已使用過。若您已完成驗證，請直接點「重新檢查」；否則請重新寄送驗證信。';
     default:
@@ -199,17 +199,11 @@ export function AuthView({
       });
       const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
       await updateProfile(cred.user, { displayName: cleanName.slice(0, 40) });
-
-      if (normalizedEmail === SUPER_ADMIN_EMAIL) {
-        await sendEmailVerification(cred.user);
-        setInfoMsg('已寄送管理員信箱驗證信至您的 Gmail，請點擊信中連結後返回按下「重新檢查」。');
-      } else {
-        const created = await ensureUserAccountDoc(cred.user, {
-          displayName: cleanName,
-          applicationNote: applicationNote.trim()
-        });
-        onAppliedAccountReady(created);
-      }
+      const created = await ensureUserAccountDoc(cred.user, {
+        displayName: cleanName,
+        applicationNote: applicationNote.trim()
+      });
+      onAppliedAccountReady(created);
     } catch (err) {
       clearPendingSignupInfo(normalizedEmail);
       setErrorMsg(mapFirebaseAuthError(err));
@@ -238,14 +232,14 @@ export function AuthView({
     }
   };
 
-  const handleResendAdminVerify = async () => {
+  const handleResendVerify = async () => {
     if (!currentUser) return;
     setErrorMsg('');
     setInfoMsg('');
     setBusy(true);
     try {
       await sendEmailVerification(currentUser);
-      setInfoMsg('已重新寄出驗證信！請至您的 Gmail（含垃圾郵件匣）查看並點擊連結。');
+      setInfoMsg('已寄出信箱驗證信！請至您的信箱（含垃圾郵件匣）查看並點擊連結。');
     } catch (err) {
       setErrorMsg(mapFirebaseAuthError(err));
     } finally {
@@ -275,14 +269,14 @@ export function AuthView({
     setInfoMsg('');
     const code = extractOobCode(manualVerifyInput);
     if (!code) {
-      setErrorMsg('找不到有效的驗證碼（網址中的 oobCode= 為空或格式不完整），請確認從最新 Gmail 驗證信長按複製完整連結，或先按下方「重新寄送 Gmail 驗證信」。');
+      setErrorMsg('找不到有效的驗證碼（網址中的 oobCode= 為空或格式不完整），請確認從最新驗證信複製完整連結，或先點擊「寄送信箱驗證信」。');
       return;
     }
     setBusy(true);
     try {
       await applyActionCode(auth, code);
       setManualVerifyInput('');
-      setInfoMsg('✅ 信箱驗證已完成！正在為您開通管理員權限...');
+      setInfoMsg('✅ 信箱驗證已完成！正在重新檢查帳號狀態...');
       const statusMsg = await onRefreshGate();
       if (statusMsg) {
         setInfoMsg(statusMsg);
@@ -342,57 +336,6 @@ export function AuthView({
               連線至台灣機房（asia-east1）安全驗證服務中
             </p>
           </div>
-        ) : gateMode === 'admin-verify' ? (
-          <div className="card">
-            <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-              <MailCheck size={42} color="var(--brand-accent)" aria-hidden="true" />
-              <h2 style={{ margin: '10px 0 6px' }}>管理員信箱一次性啟用驗證</h2>
-              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-                為了保護管理員帳號安全不外洩於公開程式碼，首次啟用 <strong>{currentUser?.email}</strong> 需先點擊信箱內的 Firebase 驗證連結。
-              </p>
-            </div>
-
-            {errorMsg ? <div className="feedback-box feedback-box--wrong" style={{ marginBottom: '12px' }}>{errorMsg}</div> : null}
-            {infoMsg ? <div className="feedback-box feedback-box--info" style={{ marginBottom: '12px' }}>{infoMsg}</div> : null}
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px' }}>
-              <button type="button" className="btn btn--primary" disabled={busy} onClick={handleCheckAgain}>
-                <CheckCircle2 size={16} aria-hidden="true" />
-                我已點擊信中連結，重新檢查並進入管理員帳號
-              </button>
-              <button type="button" className="btn btn--outline" disabled={busy} onClick={handleResendAdminVerify}>
-                <RefreshCw size={15} aria-hidden="true" />
-                重新寄送 Gmail 驗證信
-              </button>
-              <button type="button" className="btn btn--ghost" disabled={busy} onClick={onLogout}>
-                <LogOut size={15} aria-hidden="true" />
-                登出切換帳號
-              </button>
-            </div>
-
-            <div className="card card--subtle" style={{ padding: '14px' }}>
-              <h3 style={{ margin: '0 0 6px', fontSize: '0.94rem' }}>
-                點開信中連結顯示錯誤？貼上驗證網址直接完成驗證
-              </h3>
-              <p style={{ margin: '0 0 10px', fontSize: '0.83rem', color: 'var(--text-muted)' }}>
-                若 Firebase 驗證信中 apiKey 空白或受網域限制導致出現 The selected page mode is invalid，直接把 Gmail 驗證信裡的完整網址貼在下方即可完成安全驗證：
-              </p>
-              <form onSubmit={handleManualApplyVerify} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <input
-                  type="text"
-                  required
-                  placeholder="貼上 Gmail 信中的 https://...verifyEmail&oobCode=... 完整網址"
-                  value={manualVerifyInput}
-                  onChange={(e) => setManualVerifyInput(e.target.value)}
-                  className="text-input"
-                />
-                <button type="submit" className="btn btn--primary btn--sm" disabled={busy}>
-                  <CheckCircle2 size={15} aria-hidden="true" />
-                  套用驗證連結並立即開通管理員
-                </button>
-              </form>
-            </div>
-          </div>
         ) : gateMode === 'pending' ? (
           <div className="card">
             <div style={{ textAlign: 'center', marginBottom: '16px' }}>
@@ -427,6 +370,35 @@ export function AuthView({
                 登出返回登入畫面
               </button>
             </div>
+
+            {currentUser && !currentUser.emailVerified ? (
+              <details className="card card--subtle" style={{ padding: '12px 14px', marginTop: '14px' }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.86rem' }}>
+                  <MailCheck size={14} aria-hidden="true" style={{ marginRight: 5, verticalAlign: '-2px' }} />
+                  需要進行信箱驗證？點此寄送驗證信或貼上驗證連結
+                </summary>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px' }}>
+                  <button type="button" className="btn btn--outline btn--sm" disabled={busy} onClick={handleResendVerify}>
+                    <RefreshCw size={14} aria-hidden="true" />
+                    寄送信箱驗證信
+                  </button>
+                  <form onSubmit={handleManualApplyVerify} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <input
+                      type="text"
+                      required
+                      placeholder="貼上驗證信中的 https://...verifyEmail&oobCode=... 完整網址"
+                      value={manualVerifyInput}
+                      onChange={(e) => setManualVerifyInput(e.target.value)}
+                      className="text-input"
+                    />
+                    <button type="submit" className="btn btn--primary btn--sm" disabled={busy}>
+                      <CheckCircle2 size={14} aria-hidden="true" />
+                      套用驗證連結
+                    </button>
+                  </form>
+                </div>
+              </details>
+            ) : null}
           </div>
         ) : gateMode === 'rejected' || gateMode === 'disabled' ? (
           <div className="card">

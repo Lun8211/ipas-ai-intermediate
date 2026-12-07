@@ -9,9 +9,7 @@ import {
   type Firestore
 } from 'firebase/firestore';
 
-export const SUPER_ADMIN_EMAIL = 'huangchilun641@gmail.com';
-
-// Public Firebase Web client identifiers (never store secrets or passwords here)
+// Public Firebase Web client identifiers (never store secrets, passwords, or personal emails here)
 const firebaseConfig = {
   apiKey: 'AIzaSyCIcS4fHwBM8a2zj13M5G2-raVTuK1mlWY',
   authDomain: 'ipas-ai-l2-lun8211.firebaseapp.com',

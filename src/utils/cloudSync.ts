@@ -9,7 +9,7 @@ import {
   updateDoc,
   type Unsubscribe
 } from 'firebase/firestore';
-import { db, SUPER_ADMIN_EMAIL } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import type { AccountRole, AccountStatus, UserAccountDoc, UserProgress } from '../types/ipas';
 import { getDefaultProgress, loadUserCachedProgress, saveUserCachedProgress } from './storage';
 
@@ -38,15 +38,6 @@ export function clearPendingSignupInfo(email: string): void {
   }
 }
 
-export function isSuperAdminUser(user: User | null): boolean {
-  return Boolean(
-    user &&
-      user.email &&
-      user.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL &&
-      user.emailVerified
-  );
-}
-
 export async function ensureUserAccountDoc(
   user: User,
   signupInfo?: { displayName?: string; applicationNote?: string }
@@ -61,7 +52,6 @@ export async function ensureUserAccountDoc(
     const snap = await getDoc(ref);
     const now = new Date().toISOString();
     const normalizedEmail = (user.email ?? '').trim().toLowerCase();
-    const superVerified = normalizedEmail === SUPER_ADMIN_EMAIL && user.emailVerified;
     const cached = pendingSignupInfo.get(normalizedEmail);
     const effectiveInfo = {
       displayName: signupInfo?.displayName || cached?.displayName,
@@ -76,17 +66,36 @@ export async function ensureUserAccountDoc(
           '中級備考學員',
           40
         );
-        const note = superVerified
-          ? '系統管理員帳號'
-          : clampString(effectiveInfo.applicationNote, '', 300);
+
+        // If email is verified, attempt server-enforced super-admin bootstrap first;
+        // Firestore Rules only permit this for the configured super-admin account.
+        if (user.emailVerified) {
+          const adminDoc: UserAccountDoc = {
+            uid: user.uid,
+            email: normalizedEmail,
+            displayName: baseName,
+            role: 'admin',
+            status: 'approved',
+            applicationNote: '系統管理員帳號',
+            createdAt: now,
+            updatedAt: now
+          };
+          try {
+            await setDoc(ref, adminDoc);
+            shouldClearPending = true;
+            return adminDoc;
+          } catch {
+            // Not authorized for super-admin bootstrap; fall through to standard applicant doc
+          }
+        }
 
         const newDoc: UserAccountDoc = {
           uid: user.uid,
           email: normalizedEmail,
           displayName: baseName,
-          role: superVerified ? 'admin' : 'student',
-          status: superVerified ? 'approved' : 'pending',
-          applicationNote: note,
+          role: 'student',
+          status: 'pending',
+          applicationNote: clampString(effectiveInfo.applicationNote, '', 300),
           createdAt: now,
           updatedAt: now
         };
@@ -96,22 +105,23 @@ export async function ensureUserAccountDoc(
       }
 
       const existing = snap.data() as UserAccountDoc;
-      // Auto-promote verified super-admin if their initial doc was created before verifying email
-      if (superVerified && (existing.role !== 'admin' || existing.status !== 'approved')) {
+      // Auto-promote verified super-admin if their initial doc was created before verifying email.
+      // Firestore Rules reject this patch for all non-super-admin accounts.
+      if (user.emailVerified && (existing.role !== 'admin' || existing.status !== 'approved')) {
         const patch = {
           role: 'admin' as AccountRole,
           status: 'approved' as AccountStatus,
           reviewedAt: now,
-          reviewedBy: SUPER_ADMIN_EMAIL,
+          reviewedBy: normalizedEmail,
           updatedAt: now
         };
-        await updateDoc(ref, patch);
-        shouldClearPending = true;
-        return { ...existing, ...patch };
-      }
-
-      if (superVerified) {
-        shouldClearPending = true;
+        try {
+          await updateDoc(ref, patch);
+          shouldClearPending = true;
+          return { ...existing, ...patch };
+        } catch {
+          // Non-super-admin verified user; keep existing document status
+        }
       }
 
       return existing;

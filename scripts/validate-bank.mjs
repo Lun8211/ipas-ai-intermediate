@@ -200,7 +200,9 @@ async function main() {
   const forbiddenPatterns = [
     /BEGIN (?:RSA |EC )?PRIVATE KEY/,
     /FIREBASE_TOKEN\s*=/,
-    /4\/0A[a-zA-Z0-9_-]{20,}/
+    /4\/0A[a-zA-Z0-9_-]{20,}/,
+    /SUPER_ADMIN_EMAIL/,
+    /@gmail\.com/i
   ];
   for (const f of srcFiles) {
     const txt = fs.readFileSync(f, 'utf8');
